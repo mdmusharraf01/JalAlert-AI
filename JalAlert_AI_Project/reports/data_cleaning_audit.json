@@ -1,0 +1,82 @@
+{
+  "input_files": {
+    "groundwater": {
+      "rows_original": 18851,
+      "rows_kalaburagi_after_filter": 1209,
+      "unique_stations": 116,
+      "unique_village_names_in_groundwater": 104,
+      "date_min": "2021-01-10",
+      "date_max": "2024-08-25",
+      "invalid_dates": 0,
+      "missing_groundwater_values": 14
+    },
+    "village_roster": {
+      "rows_after_deduplication": 918,
+      "unique_census_codes": 918,
+      "duplicate_village_names_rows": 61,
+      "duplicate_census_code_rows": 0,
+      "missing_percent_by_supply_column": {
+        "jjm_total_households": 100.0,
+        "households_with_functional_tap_connection": 100.0,
+        "fhtc_coverage_percent": 100.0,
+        "village_has_piped_water_supply": 100.0,
+        "pws_scheme_name": 100.0,
+        "water_source_type": 100.0,
+        "supply_frequency_days_per_week": 100.0,
+        "supply_hours_per_day": 100.0,
+        "water_supply_lpcd": 100.0
+      }
+    },
+    "scarcity": [
+      {
+        "year": 2025,
+        "sum_of_rows_including_taluk_counts": 253,
+        "district_total_reported_values": [
+          253
+        ],
+        "taluk_rows": 11
+      },
+      {
+        "year": 2026,
+        "sum_of_rows_including_taluk_counts": 286,
+        "district_total_reported_values": [
+          283
+        ],
+        "taluk_rows": 11
+      }
+    ],
+    "state_pws_kalaburagi_row": {
+      "serial_no": 17,
+      "district": "Kalaburagi",
+      "total_villages": 856,
+      "villages_without_pws": 0,
+      "hh_without_tap_connections": 0,
+      "hh_with_private_connections": 0,
+      "villages_with_pws": 856,
+      "total_households": 456036,
+      "households_with_tap_connection": 371869,
+      "villages_100pct_fhtc": 430,
+      "villages_below_100pct_fhtc": 426,
+      "district_key": "KALABURAGI"
+    }
+  },
+  "cleaning_rules": [
+    "Trimmed leading/trailing whitespace and collapsed repeated spaces in text fields.",
+    "Normalized matching keys to uppercase; original display values retained.",
+    "Parsed groundwater date using day-first format.",
+    "Converted measurement and count fields to numeric; unparseable/blank values remain null.",
+    "Filtered groundwater records to District=Kalaburagi (case-insensitive).",
+    "Removed exact duplicate groundwater station/date/measurement/location records.",
+    "Removed duplicate village roster rows by census_village_code only.",
+    "Parsed PWS file using its second header row; excluded total row.",
+    "No missing village water-supply measurements were imputed."
+  ],
+  "important_limitations": [
+    "Groundwater monitoring station readings are not automatically village-wide groundwater measurements.",
+    "Village-wise water-supply columns are blank in the uploaded roster; this is a village roster/population dataset, not measured supply data.",
+    "Taluk scarcity counts do not identify which villages are affected.",
+    "The 2026 scarcity table has an internal inconsistency: taluk counts sum to 286 while the source-reported district total is 283.",
+    "State PWS/FHTC figures are district-level and cannot be copied to each village.",
+    "Population is Census 2011; demand estimates based on it are estimates, not current measured demand."
+  ]
+}

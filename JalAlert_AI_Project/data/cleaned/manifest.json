@@ -1,0 +1,17 @@
+{
+  "project": "JalAlert AI",
+  "built_from_uploaded_files": [
+    "kalaburagi_water_scarcity_taluk_summary(1).csv",
+    "kalaburagi_village_wise_water_supply(1).csv",
+    "State wise PWS and FHTC Coverage (1)(1).csv",
+    "gwl_manual_quarterly_cgwb_ka_2021_2025(1).csv"
+  ],
+  "generated_files": [
+    "kalaburagi_groundwater_clean.csv",
+    "kalaburagi_groundwater_station_summary.csv",
+    "kalaburagi_village_roster_clean.csv",
+    "kalaburagi_taluk_scarcity_clean.csv",
+    "state_pws_fhtc_clean.csv"
+  ],
+  "generated_at_utc": "2026-11-26T16:54:32.959153+00:00"
+}
