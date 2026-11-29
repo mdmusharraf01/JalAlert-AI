@@ -1,7 +1,41 @@
-﻿venv/
+venv/
 .venv/
 __pycache__/
 *.py[cod]
 .env
 .streamlit/secrets.toml
 .DS_Store
+
+# Node / Next.js
+**/node_modules/
+**/.next/
+**/out/
+**/build/
+**/*.tsbuildinfo
+
+# Python
+**/__pycache__/
+**/*.py[cod]
+**/.venv/
+**/venv/
+
+# Environment and secrets
+.env
+.env.*
+**/.env
+**/.env.*
+**/secrets.toml
+
+# Temporary files and backups
+JalAlert_AI_Project/*.bak*
+JalAlert_AI_Project/backups/app_before_forecast_*.py
+JalAlert_AI_Project/frontend_incomplete_backup_*/
+JalAlert_AI_Project/backend_audit_bundle.txt
+JalAlert_AI_Project/project_audit_report.txt
+project_audit_report.txt
+
+# Empty, unfinished backend placeholder
+JalAlert_AI_Project/backend/main.py
+
+# Accidental parent-level npm file
+/package-lock.json

@@ -1,0 +1,215 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   JalAlert AI: global design system (light mode only)
+   Tailwind CSS v4. Fonts come from next/font via --font-geist-sans and
+   --font-geist-mono, which layout.tsx must apply to <html> or <body>.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Design tokens (source of truth)
+   -------------------------------------------------------------------------- */
+:root {
+  color-scheme: light;
+
+  /* Backgrounds and surfaces */
+  --background: #f6f8f7;          /* app canvas: warm, very light neutral */
+  --surface: #ffffff;             /* cards, panels, popovers */
+  --surface-muted: #f0f4f2;       /* table headers, subtle wells */
+
+  /* Text hierarchy (all pass WCAG AA 4.5:1 on --surface and --background) */
+  --foreground: #172b2a;          /* primary: deep navy-charcoal, green undertone */
+  --foreground-secondary: #4a5c59;/* supporting copy, labels */
+  --foreground-muted: #647572;    /* captions, metadata, placeholders */
+
+  /* Borders */
+  --border: #e5ecE9;              /* hairlines, card edges */
+  --border-strong: #d6e1dd;       /* dividers that need more presence */
+  --input-border: #8a9996;        /* form-control edges, about 3:1 on white */
+
+  /* Accent: teal-green */
+  --accent: #147d72;
+  --accent-hover: #10665e;
+  --accent-soft: #eaf5f2;
+  --accent-foreground: #ffffff;   /* text on solid accent */
+  --ring: #147d72;                /* focus indicator */
+  --selection: #cbe7e2;
+
+  /* Status (solid = text/icons/borders, soft = tinted backgrounds) */
+  --success: #21865b;
+  --success-soft: #e8f4ee;
+  --warning: #9f650f;             /* darkened from #b7791f to pass AA as text */
+  --warning-soft: #fbf3e2;
+  --danger: #bc4a4a;              /* adjusted from #c65353 to pass AA as text */
+  --danger-soft: #fbecec;
+
+  /* Radius */
+  --radius-control: 0.5rem;       /* buttons, inputs, chips */
+  --radius-card: 0.75rem;         /* cards, tables, panels */
+  --radius-panel: 1rem;           /* large containers, dialogs */
+
+  /* Elevation: low opacity, neutral green-grey, shifted straight down */
+  --elev-1: 0 1px 2px rgb(23 43 42 / 0.05);
+  --elev-2: 0 1px 3px rgb(23 43 42 / 0.06), 0 4px 12px rgb(23 43 42 / 0.05);
+  --elev-3: 0 4px 8px rgb(23 43 42 / 0.05), 0 16px 32px rgb(23 43 42 / 0.08);
+
+  /* Motion */
+  --duration-fast: 150ms;
+  --duration-base: 200ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Scrollbars */
+  --scrollbar-thumb: #c5d2ce;
+  --scrollbar-thumb-hover: #a9bab5;
+}
+
+/* --------------------------------------------------------------------------
+   2. Tailwind v4 theme mapping (generates utilities such as bg-surface,
+      text-foreground-secondary, border-border, bg-accent, shadow-md,
+      rounded-lg). "inline" makes utilities reference the :root variables
+      directly instead of copying values.
+   -------------------------------------------------------------------------- */
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+
+  --color-foreground: var(--foreground);
+  --color-foreground-secondary: var(--foreground-secondary);
+  --color-foreground-muted: var(--foreground-muted);
+
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-input-border: var(--input-border);
+
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-ring: var(--ring);
+
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo,
+    Consolas, monospace;
+
+  /* These replace Tailwind's default md/lg/xl radii and sm/md/lg shadows so
+     existing rounded-* and shadow-* utilities follow the system. */
+  --radius-md: var(--radius-control);
+  --radius-lg: var(--radius-card);
+  --radius-xl: var(--radius-panel);
+
+  --shadow-sm: var(--elev-1);
+  --shadow-md: var(--elev-2);
+  --shadow-lg: var(--elev-3);
+
+  /* Utilities such as transition-colors use these defaults. */
+  --default-transition-duration: var(--duration-fast);
+  --default-transition-timing-function: var(--ease-standard);
+}
+
+/* --------------------------------------------------------------------------
+   3. Base layer: minimal global defaults only
+   -------------------------------------------------------------------------- */
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+
+  body {
+    min-height: 100dvh;
+    margin: 0;
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.6;
+    font-feature-settings: "kern", "liga", "calt";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    /* Long unbroken strings (for example station IDs) wrap instead of
+       forcing horizontal scroll. */
+    overflow-wrap: break-word;
+  }
+
+  /* Media never exceeds its container. */
+  img,
+  video,
+  canvas,
+  svg {
+    max-width: 100%;
+  }
+
+  ::selection {
+    background-color: var(--selection);
+    color: var(--foreground);
+  }
+
+  /* Keyboard focus only: no ring on mouse clicks, clear ring on tabbing. */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  :focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  /* Scrollbars: thin and low-contrast, but still visible. */
+  @supports not (scrollbar-color: auto) {
+    ::-webkit-scrollbar {
+      width: 10px;
+      height: 10px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background-color: var(--scrollbar-thumb);
+      border: 2px solid transparent;
+      border-radius: 999px;
+      background-clip: content-box;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background-color: var(--scrollbar-thumb-hover);
+    }
+  }
+}
+
+/* --------------------------------------------------------------------------
+   4. Reduced motion
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
