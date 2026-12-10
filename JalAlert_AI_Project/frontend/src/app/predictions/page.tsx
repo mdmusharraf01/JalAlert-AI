@@ -1,4 +1,5 @@
 // src/app/predictions/page.tsx
+import { Suspense } from "react";
 import type { ReactNode } from "react";
 import {
   BookOpen,
@@ -209,7 +210,7 @@ function directionText(direction: DifferenceDirection): string {
 }
 
 /* ---------------------------------------------------------------------------
-   Building blocks (mirroring the Overview page's Panel / MetricCard)
+   Building blocks (same token classes as the redesigned pages)
    -------------------------------------------------------------------------- */
 type PanelProps = {
   readonly id: string;
@@ -218,6 +219,8 @@ type PanelProps = {
   readonly icon: LucideIcon;
   readonly children: ReactNode;
   readonly className?: string;
+  /** Larger padding and title for the primary data section. */
+  readonly prominent?: boolean;
 };
 
 function Panel({
@@ -227,6 +230,7 @@ function Panel({
   icon: Icon,
   children,
   className,
+  prominent = false,
 }: PanelProps) {
   const headingId = `${id}-heading`;
 
@@ -234,7 +238,8 @@ function Panel({
     <section
       aria-labelledby={headingId}
       className={[
-        "rounded-xl border border-border bg-surface p-5 shadow-sm sm:p-6",
+        "min-w-0 rounded-xl border border-border bg-surface shadow-sm",
+        prominent ? "p-5 sm:p-8" : "p-5 sm:p-6",
         className,
       ]
         .filter(Boolean)
@@ -243,56 +248,101 @@ function Panel({
       <div className="flex items-start gap-3">
         <span
           aria-hidden="true"
-          className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent"
+          className={[
+            "mt-0.5 flex shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent",
+            prominent ? "size-10" : "size-9",
+          ].join(" ")}
         >
-          <Icon className="size-[18px]" strokeWidth={2} />
+          <Icon
+            className={prominent ? "size-5" : "size-[18px]"}
+            strokeWidth={1.75}
+          />
         </span>
 
-        <div className="min-w-0">
+        <div className="min-w-0 max-w-3xl">
           <h3
             id={headingId}
-            className="text-base font-semibold tracking-tight text-foreground"
+            className={[
+              "font-semibold tracking-tight text-foreground",
+              prominent ? "text-xl" : "text-base",
+            ].join(" ")}
           >
             {title}
           </h3>
           {description ? (
-            <p className="mt-0.5 text-sm text-foreground-secondary">
+            <p
+              className={[
+                "text-foreground-secondary",
+                prominent
+                  ? "mt-1 text-sm leading-relaxed"
+                  : "mt-0.5 text-sm",
+              ].join(" ")}
+            >
               {description}
             </p>
           ) : null}
         </div>
       </div>
 
-      <div className="mt-5">{children}</div>
+      <div className={prominent ? "mt-6" : "mt-5"}>{children}</div>
     </section>
   );
 }
+
+type MetricTone = "accent" | "neutral" | "success" | "warning";
+
+const METRIC_CHIP: Record<MetricTone, string> = {
+  accent: "bg-accent-soft text-accent",
+  neutral: "bg-surface-muted text-foreground-secondary",
+  success: "bg-success-soft text-success",
+  warning: "bg-warning-soft text-warning",
+};
 
 type MetricCardProps = {
   readonly label: string;
   readonly value: string;
   readonly note: string;
   readonly icon: LucideIcon;
+  readonly tone: MetricTone;
+  readonly compact?: boolean;
 };
 
-function MetricCard({ label, value, note, icon: Icon }: MetricCardProps) {
+function MetricCard({
+  label,
+  value,
+  note,
+  icon: Icon,
+  tone,
+  compact = false,
+}: MetricCardProps) {
   return (
-    <div className="flex flex-col rounded-xl border border-border bg-surface p-5 shadow-sm">
-      <div className="flex items-center justify-between gap-3">
+    <div className="flex gap-4 rounded-xl border border-border bg-surface p-5 shadow-sm">
+      <span
+        aria-hidden="true"
+        className={[
+          "flex size-11 shrink-0 items-center justify-center rounded-lg",
+          METRIC_CHIP[tone],
+        ].join(" ")}
+      >
+        <Icon className="size-5" strokeWidth={1.75} />
+      </span>
+
+      <div className="min-w-0">
         <dt className="text-sm font-medium text-foreground-secondary">
           {label}
         </dt>
-        <Icon
-          aria-hidden="true"
-          className="size-4 shrink-0 text-foreground-muted"
-        />
+        <dd
+          className={[
+            "mt-1 break-words font-semibold tracking-tight text-foreground tabular-nums",
+            compact ? "text-xl leading-8" : "text-3xl",
+          ].join(" ")}
+        >
+          {value}
+        </dd>
+        <dd className="mt-1 text-xs leading-relaxed text-foreground-muted">
+          {note}
+        </dd>
       </div>
-
-      <dd className="mt-3 text-3xl font-semibold tracking-tight text-foreground tabular-nums">
-        {value}
-      </dd>
-
-      <p className="mt-1 text-xs text-foreground-muted">{note}</p>
     </div>
   );
 }
@@ -306,7 +356,7 @@ type CountTileProps = {
 
 function CountTile({ label, value, note, dotClassName }: CountTileProps) {
   return (
-    <div className="rounded-lg border border-border p-3">
+    <div className="rounded-lg border border-border bg-surface-muted p-4">
       <dt className="flex items-center gap-2 text-xs font-medium text-foreground-secondary">
         <span
           aria-hidden="true"
@@ -314,63 +364,122 @@ function CountTile({ label, value, note, dotClassName }: CountTileProps) {
         />
         {label}
       </dt>
-      <dd className="mt-1 text-lg font-semibold text-foreground tabular-nums">
+      <dd className="mt-1.5 text-2xl font-semibold text-foreground tabular-nums">
         {formatInt(value)}
       </dd>
-      <p className="text-xs text-foreground-muted">{note}</p>
+      <dd className="text-xs text-foreground-muted">{note}</dd>
     </div>
   );
 }
 
 /* ---------------------------------------------------------------------------
-   Page introduction and summary metrics
+   Hero and summary metrics
    -------------------------------------------------------------------------- */
 type PageIntroProps = {
   readonly forecastMethod: string;
   readonly period: string;
+  readonly unit: string;
+  readonly minHistory: number;
 };
 
-function PageIntro({ forecastMethod, period }: PageIntroProps) {
+type ContextRowProps = {
+  readonly icon: LucideIcon;
+  readonly label: string;
+  readonly value: string;
+};
+
+function ContextRow({ icon: Icon, label, value }: ContextRowProps) {
   return (
-    <header className="flex flex-col gap-4">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="max-w-2xl">
-          <h2 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+    <div className="flex items-start gap-3 border-t border-accent-foreground/15 py-3.5 first:border-t-0 first:pt-0">
+      <Icon
+        aria-hidden="true"
+        className="mt-0.5 size-4 shrink-0 text-accent-foreground/70"
+        strokeWidth={1.75}
+      />
+      <div className="min-w-0">
+        <dt className="text-xs font-medium text-accent-foreground/70">
+          {label}
+        </dt>
+        <dd className="mt-0.5 break-words text-sm font-semibold text-accent-foreground tabular-nums">
+          {value}
+        </dd>
+      </div>
+    </div>
+  );
+}
+
+function PageIntro({
+  forecastMethod,
+  period,
+  unit,
+  minHistory,
+}: PageIntroProps) {
+  return (
+    <header className="overflow-hidden rounded-xl bg-foreground text-accent-foreground shadow-md">
+      <div aria-hidden="true" className="h-1 bg-accent" />
+
+      <div className="grid grid-cols-1 gap-8 p-6 sm:p-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-12 lg:p-10">
+        <div className="flex min-w-0 flex-col justify-center">
+          <p className="inline-flex w-fit items-center gap-2 rounded-full bg-accent px-3 py-1 text-xs font-medium text-accent-foreground">
+            <Sigma aria-hidden="true" className="size-3.5" />
+            <span>Historical baseline estimates</span>
+          </p>
+
+          <h2 className="mt-5 text-3xl font-semibold tracking-tight sm:text-4xl lg:text-[2.75rem] lg:leading-[1.1]">
             Predictions
           </h2>
-          <p className="mt-2 text-sm leading-relaxed text-foreground-secondary sm:text-base">
+
+          <p className="mt-4 max-w-xl text-sm leading-relaxed text-accent-foreground/75 sm:text-base">
             This page shows{" "}
-            <strong className="font-semibold text-foreground">
+            <strong className="font-semibold text-accent-foreground">
               historical baseline estimates
             </strong>{" "}
             for each monitoring station. They are calculated from past recorded
             readings and are not validated future forecasts.
           </p>
+
+          <p className="mt-4 max-w-xl text-sm leading-relaxed text-accent-foreground/75">
+            <span className="font-semibold text-accent-foreground">
+              Not a validated forecast.
+            </span>{" "}
+            Estimates use the method{" "}
+            <span className="font-medium text-accent-foreground">
+              {forecastMethod}
+            </span>
+            . They are not machine-learning predictions, and they are not
+            water-shortage or village-level predictions.
+          </p>
         </div>
 
-        <p className="inline-flex w-fit shrink-0 items-center gap-2 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground-secondary">
-          <CalendarRange
-            aria-hidden="true"
-            className="size-3.5 text-accent"
-          />
-          <span>Data period: {period}</span>
-        </p>
-      </div>
+        <div className="min-w-0 rounded-lg border border-accent-foreground/15 bg-accent-foreground/5 p-5 sm:p-6">
+          <h3 className="text-sm font-semibold text-accent-foreground">
+            Data context
+          </h3>
 
-      <div className="flex gap-3 rounded-lg border border-border bg-warning-soft p-3.5">
-        <CircleAlert
-          aria-hidden="true"
-          className="mt-0.5 size-4 shrink-0 text-warning"
-        />
-        <p className="text-sm leading-relaxed text-foreground-secondary">
-          <span className="font-semibold text-foreground">
-            Not a validated forecast.
-          </span>{" "}
-          Estimates use the method{" "}
-          <span className="font-medium text-foreground">{forecastMethod}</span>.
-          They are not machine-learning predictions, and they are not
-          water-shortage or village-level predictions.
-        </p>
+          <dl className="mt-4">
+            <ContextRow
+              icon={CalendarRange}
+              label="Data period"
+              value={period}
+            />
+            <ContextRow
+              icon={Scale}
+              label="Depth unit"
+              value={`${unit} (larger value = deeper water table)`}
+            />
+            <ContextRow
+              icon={Database}
+              label="Minimum history per station"
+              value={`${formatInt(minHistory)} valid observations`}
+            />
+          </dl>
+
+          <p className="mt-1 border-t border-accent-foreground/15 pt-3.5 text-xs leading-relaxed text-accent-foreground/70">
+            A baseline is the historical mean of a station&apos;s past recorded
+            readings. It summarises the past and says nothing about future
+            readings.
+          </p>
+        </div>
       </div>
     </header>
   );
@@ -401,6 +510,7 @@ function SummaryMetrics({
           value={formatInt(totalStations)}
           note="Stations represented in dataset"
           icon={MapPin}
+          tone="accent"
         />
         <MetricCard
           label="Baseline estimates available"
@@ -409,6 +519,7 @@ function SummaryMetrics({
             1,
           )}% of stations (status ok)`}
           icon={ShieldCheck}
+          tone="success"
         />
         <MetricCard
           label="Insufficient history"
@@ -417,12 +528,15 @@ function SummaryMetrics({
             1,
           )}% of stations; no estimate`}
           icon={CircleAlert}
+          tone="warning"
         />
         <MetricCard
           label="Minimum history"
           value={`${formatInt(minHistory)} observations`}
           note="Valid readings a station needs for a baseline"
           icon={Sigma}
+          tone="neutral"
+          compact
         />
       </dl>
     </section>
@@ -432,6 +546,9 @@ function SummaryMetrics({
 /* ---------------------------------------------------------------------------
    Comparison: latest observed level vs historical mean baseline
    -------------------------------------------------------------------------- */
+const COMPARISON_GRID =
+  "sm:grid sm:grid-cols-[13rem_minmax(0,1fr)_11rem] sm:items-center sm:gap-5";
+
 type ComparisonPanelProps = {
   readonly data: ComparisonData;
   readonly unit: string;
@@ -460,7 +577,7 @@ function ComparisonPanel({
       icon={Scale}
     >
       <div className="flex flex-col gap-5">
-        <p className="text-sm leading-relaxed text-foreground-secondary">
+        <p className="rounded-lg border border-border bg-surface-muted px-4 py-3 text-sm leading-relaxed text-foreground-secondary">
           The difference below is simply{" "}
           <span className="font-medium text-foreground">
             latest observed level minus historical mean baseline
@@ -472,7 +589,7 @@ function ComparisonPanel({
         </p>
 
         {rows.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-border p-6 text-sm text-foreground-muted">
+          <p className="rounded-lg border border-dashed border-border-strong bg-surface-muted px-6 py-8 text-center text-sm text-foreground-secondary">
             No station has both a latest observed level and a historical mean
             baseline estimate, so there is nothing to compare.
           </p>
@@ -499,28 +616,33 @@ function ComparisonPanel({
               />
             </dl>
 
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-foreground-secondary">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-border bg-surface-muted px-4 py-2.5 text-xs text-foreground-secondary">
               <span className="inline-flex items-center gap-2">
                 <span
                   aria-hidden="true"
-                  className="h-2 w-5 rounded-full bg-accent"
+                  className="h-2.5 w-5 rounded-full bg-accent"
                 />
                 Latest observed level ({unit})
               </span>
               <span className="inline-flex items-center gap-2">
                 <span
                   aria-hidden="true"
-                  className="h-2 w-5 rounded-full bg-foreground-muted"
+                  className="h-2.5 w-5 rounded-full bg-foreground-muted"
                 />
                 Historical mean baseline estimate ({unit})
               </span>
             </div>
 
             <div className="max-h-[32rem] overflow-auto rounded-lg border border-border">
-              <div className="hidden border-b border-border bg-surface-muted px-4 py-2 text-xs font-medium text-foreground-secondary sm:grid sm:grid-cols-[14rem_minmax(0,1fr)_10rem] sm:gap-4">
+              <div
+                className={[
+                  "sticky top-0 z-10 hidden border-b border-border-strong bg-surface-muted px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-foreground-secondary",
+                  COMPARISON_GRID,
+                ].join(" ")}
+              >
                 <span>Station</span>
                 <span>Observed vs baseline</span>
-                <span className="text-right">Observed \u2212 baseline (m)</span>
+                <span className="text-right">Observed {"\u2212"} baseline (m)</span>
               </div>
 
               <ul className="divide-y divide-border">
@@ -534,16 +656,20 @@ function ComparisonPanel({
                   return (
                     <li
                       key={row.station_id}
-                      className="grid gap-3 px-4 py-3 sm:grid-cols-[14rem_minmax(0,1fr)_10rem] sm:items-center sm:gap-4"
+                      className={["grid gap-3 px-4 py-4", COMPARISON_GRID].join(
+                        " ",
+                      )}
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-foreground">
+                        <p className="truncate text-sm font-semibold text-foreground">
                           {row.name ?? "Name not in readings"}
                         </p>
-                        <p className="truncate text-xs text-foreground-muted">
-                          {row.station_id}
+                        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-foreground-muted">
+                          <span className="rounded bg-surface-muted px-1.5 py-0.5 font-medium tabular-nums text-foreground-secondary">
+                            {row.station_id}
+                          </span>
                         </p>
-                        <p className="text-xs text-foreground-muted">
+                        <p className="mt-1 text-xs text-foreground-muted">
                           Latest observation:{" "}
                           {row.latestDate
                             ? formatIsoDate(row.latestDate)
@@ -551,36 +677,36 @@ function ComparisonPanel({
                         </p>
                       </div>
 
-                      <div role="img" aria-label={label} className="space-y-1.5">
+                      <div role="img" aria-label={label} className="space-y-2">
                         <div className="flex items-center gap-2">
-                          <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-muted">
+                          <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-surface-muted">
                             <div
                               className="h-full rounded-full bg-accent"
                               style={{ width: barWidth(row.observed, scaleMax) }}
                             />
                           </div>
-                          <span className="w-14 shrink-0 text-right text-xs text-foreground tabular-nums">
+                          <span className="w-14 shrink-0 text-right text-xs font-semibold text-foreground tabular-nums">
                             {observedText}
                           </span>
                         </div>
                         <div className="flex items-center gap-2">
-                          <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-muted">
+                          <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-surface-muted">
                             <div
                               className="h-full rounded-full bg-foreground-muted"
                               style={{ width: barWidth(row.baseline, scaleMax) }}
                             />
                           </div>
-                          <span className="w-14 shrink-0 text-right text-xs text-foreground tabular-nums">
+                          <span className="w-14 shrink-0 text-right text-xs text-foreground-secondary tabular-nums">
                             {baselineText}
                           </span>
                         </div>
                       </div>
 
                       <div className="sm:text-right">
-                        <p className="text-sm font-semibold text-foreground tabular-nums">
+                        <p className="text-base font-semibold text-foreground tabular-nums">
                           {formatSignedDifference(row.difference)} m
                         </p>
-                        <p className="text-xs text-foreground-muted">
+                        <p className="mt-0.5 text-xs leading-snug text-foreground-muted">
                           {directionText(row.direction)}
                         </p>
                       </div>
@@ -590,7 +716,7 @@ function ComparisonPanel({
               </ul>
             </div>
 
-            <p className="text-xs leading-relaxed text-foreground-muted">
+            <p className="rounded-lg border border-border bg-surface-muted px-4 py-3 text-xs leading-relaxed text-foreground-muted">
               Stations are listed with the largest difference first. Bars for
               all stations share one scale starting at 0 {unit}. Larger values
               mean a deeper water table. Only stations with status ok and
@@ -634,14 +760,17 @@ function BaselineOverviewPanel({
       title="Station baseline overview"
       description="All monitoring stations, with the latest recorded observation shown separately from the historical mean baseline estimate."
       icon={Database}
+      prominent
     >
-      <StationBaselineTable
-        stations={stations}
-        readings={readings}
-        unit={unit}
-        forecastMethod={forecastMethod}
-        disclaimer={disclaimer}
-      />
+      <div className="min-w-0">
+        <StationBaselineTable
+          stations={stations}
+          readings={readings}
+          unit={unit}
+          forecastMethod={forecastMethod}
+          disclaimer={disclaimer}
+        />
+      </div>
     </Panel>
   );
 }
@@ -657,6 +786,21 @@ type ExplanationPanelProps = {
   readonly disclaimer: string;
 };
 
+function ExplanationItem({
+  title,
+  children,
+}: {
+  readonly title: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className="rounded-lg border border-border bg-surface-muted p-4">
+      <h4 className="text-sm font-semibold text-foreground">{title}</h4>
+      <p className="mt-1.5">{children}</p>
+    </div>
+  );
+}
+
 function ExplanationPanel({
   minHistory,
   insufficientStations,
@@ -671,72 +815,52 @@ function ExplanationPanel({
       description="What the values mean, and what they cannot be used for."
       icon={BookOpen}
     >
-      <div className="flex flex-col gap-6">
-        <div className="grid grid-cols-1 gap-5 text-sm leading-relaxed text-foreground-secondary md:grid-cols-2">
-          <div>
-            <h4 className="text-sm font-semibold text-foreground">
-              What the historical mean baseline represents
-            </h4>
-            <p className="mt-1.5">
-              For each station, the baseline is the historical mean (average) of
-              that station&apos;s available recorded readings, in {unit}. It
-              summarises where the station&apos;s recorded levels have typically
-              been. It does not model trends, seasons or rainfall, and it says
-              nothing about what future readings will be. Method identifier in
-              the data:{" "}
-              <span className="font-medium text-foreground">
-                {forecastMethod}
-              </span>
-              .
-            </p>
-          </div>
+      <div className="flex flex-col gap-5">
+        <div className="grid grid-cols-1 gap-4 text-sm leading-relaxed text-foreground-secondary md:grid-cols-2">
+          <ExplanationItem title="What the historical mean baseline represents">
+            For each station, the baseline is the historical mean (average) of
+            that station&apos;s available recorded readings, in {unit}. It
+            summarises where the station&apos;s recorded levels have typically
+            been. It does not model trends, seasons or rainfall, and it says
+            nothing about what future readings will be. Method identifier in the
+            data:{" "}
+            <span className="font-medium text-foreground">
+              {forecastMethod}
+            </span>
+            .
+          </ExplanationItem>
 
-          <div>
-            <h4 className="text-sm font-semibold text-foreground">
-              Why some stations have insufficient history
-            </h4>
-            <p className="mt-1.5">
-              A baseline is only produced when a station has at least{" "}
-              {formatInt(minHistory)} valid observations.{" "}
-              {formatInt(insufficientStations)} stations have fewer, so a
-              single average over so few readings would not be a meaningful
-              summary. Values that the snapshot does not provide are shown as
-              &ldquo;{NOT_AVAILABLE}&rdquo;; they are never filled in or shown
-              as zero.
-            </p>
-          </div>
+          <ExplanationItem title="Why some stations have insufficient history">
+            A baseline is only produced when a station has at least{" "}
+            {formatInt(minHistory)} valid observations.{" "}
+            {formatInt(insufficientStations)} stations have fewer, so a single
+            average over so few readings would not be a meaningful summary.
+            Values that the snapshot does not provide are shown as
+            &ldquo;{NOT_AVAILABLE}&rdquo;; they are never filled in or shown as
+            zero.
+          </ExplanationItem>
 
-          <div>
-            <h4 className="text-sm font-semibold text-foreground">
-              What historical standard deviation means
-            </h4>
-            <p className="mt-1.5">
-              The historical standard deviation, in metres, describes how widely
-              a station&apos;s past readings have varied around their mean. A
-              larger value means the recorded levels have varied more over
-              time. It describes past variability only. It is not prediction
-              confidence, not an uncertainty range around the baseline, and not
-              a confidence interval.
-            </p>
-          </div>
+          <ExplanationItem title="What historical standard deviation means">
+            The historical standard deviation, in metres, describes how widely a
+            station&apos;s past readings have varied around their mean. A larger
+            value means the recorded levels have varied more over time. It
+            describes past variability only. It is not prediction confidence,
+            not an uncertainty range around the baseline, and not a confidence
+            interval.
+          </ExplanationItem>
 
-          <div>
-            <h4 className="text-sm font-semibold text-foreground">
-              Why this is not a water-shortage alert
-            </h4>
-            <p className="mt-1.5">
-              These are historical averages, not validated forecasts. A Random
-              Forest model was also tested, and in chronological backtesting it
-              did not outperform the historical baselines. The dataset also does
-              not support village-level shortage prediction, and no shortage
-              threshold is applied on this page. A latest observation that is
-              deeper or shallower than a station&apos;s mean is not, by itself,
-              a signal of shortage.
-            </p>
-          </div>
+          <ExplanationItem title="Why this is not a water-shortage alert">
+            These are historical averages, not validated forecasts. A Random
+            Forest model was also tested, and in chronological backtesting it
+            did not outperform the historical baselines. The dataset also does
+            not support village-level shortage prediction, and no shortage
+            threshold is applied on this page. A latest observation that is
+            deeper or shallower than a station&apos;s mean is not, by itself, a
+            signal of shortage.
+          </ExplanationItem>
         </div>
 
-        <div className="flex gap-3 rounded-lg border border-border bg-warning-soft p-3.5">
+        <div className="flex gap-3 rounded-lg border border-warning/30 bg-warning-soft p-4">
           <CircleAlert
             aria-hidden="true"
             className="mt-0.5 size-4 shrink-0 text-warning"
@@ -758,9 +882,168 @@ function ExplanationPanel({
 }
 
 /* ---------------------------------------------------------------------------
-   Page
+   Loading fallback (static: renders instantly and never fetches data)
    -------------------------------------------------------------------------- */
-export default async function PredictionsPage() {
+const METRIC_PLACEHOLDERS = [0, 1, 2, 3] as const;
+const CONTEXT_ROW_PLACEHOLDERS = [0, 1, 2] as const;
+const TABLE_ROW_PLACEHOLDERS = [0, 1, 2, 3, 4, 5] as const;
+const COMPARISON_ROW_PLACEHOLDERS = [0, 1, 2, 3] as const;
+
+type SkeletonBarProps = {
+  readonly className: string;
+  /** Use on the navy hero surface. */
+  readonly onDark?: boolean;
+};
+
+function SkeletonBar({ className, onDark = false }: SkeletonBarProps) {
+  return (
+    <div
+      aria-hidden="true"
+      className={[
+        "animate-pulse rounded-md motion-reduce:animate-none",
+        onDark ? "bg-accent-foreground/15" : "bg-surface-muted",
+        className,
+      ].join(" ")}
+    />
+  );
+}
+
+function PredictionsFallback() {
+  return (
+    <div className="flex flex-col gap-6 lg:gap-8">
+      <p role="status" className="sr-only">
+        Loading predictions
+      </p>
+
+      <header className="overflow-hidden rounded-xl bg-foreground text-accent-foreground shadow-md">
+        <div aria-hidden="true" className="h-1 bg-accent" />
+
+        <div className="grid grid-cols-1 gap-8 p-6 sm:p-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-12 lg:p-10">
+          <div className="flex min-w-0 flex-col justify-center">
+            <SkeletonBar onDark className="h-6 w-48 rounded-full" />
+
+            <h2 className="mt-5 text-3xl font-semibold tracking-tight sm:text-4xl lg:text-[2.75rem] lg:leading-[1.1]">
+              Predictions
+            </h2>
+
+            <p className="mt-4 max-w-xl text-sm leading-relaxed text-accent-foreground/75 sm:text-base">
+              This page shows{" "}
+              <strong className="font-semibold text-accent-foreground">
+                historical baseline estimates
+              </strong>{" "}
+              for each monitoring station. They are calculated from past
+              recorded readings and are not validated future forecasts.
+            </p>
+
+            <p className="mt-4 max-w-xl text-sm leading-relaxed text-accent-foreground/75">
+              <span className="font-semibold text-accent-foreground">
+                Not a validated forecast.
+              </span>{" "}
+              These are historical baseline estimates. They are not
+              machine-learning predictions, and they are not water-shortage or
+              village-level predictions.
+            </p>
+          </div>
+
+          <div
+            aria-hidden="true"
+            className="min-w-0 rounded-lg border border-accent-foreground/15 bg-accent-foreground/5 p-5 sm:p-6"
+          >
+            <SkeletonBar onDark className="h-4 w-28" />
+            <div className="mt-4 flex flex-col gap-4">
+              {CONTEXT_ROW_PLACEHOLDERS.map((index) => (
+                <div key={index} className="flex items-start gap-3">
+                  <SkeletonBar onDark className="size-4 shrink-0" />
+                  <div className="flex flex-1 flex-col gap-2">
+                    <SkeletonBar onDark className="h-3 w-28" />
+                    <SkeletonBar onDark className="h-4 w-40 max-w-full" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div
+        aria-hidden="true"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+      >
+        {METRIC_PLACEHOLDERS.map((index) => (
+          <div
+            key={index}
+            className="flex gap-4 rounded-xl border border-border bg-surface p-5 shadow-sm"
+          >
+            <SkeletonBar className="size-11 shrink-0 rounded-lg" />
+            <div className="flex min-w-0 flex-1 flex-col">
+              <SkeletonBar className="h-4 w-32 max-w-full" />
+              <SkeletonBar className="mt-2 h-8 w-24" />
+              <SkeletonBar className="mt-2 h-3 w-36 max-w-full" />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <Panel
+        id="station-baselines-loading"
+        title="Station baseline overview"
+        description="All monitoring stations, with the latest recorded observation shown separately from the historical mean baseline estimate."
+        icon={Database}
+        prominent
+      >
+        <div aria-hidden="true" className="flex flex-col gap-2">
+          <SkeletonBar className="h-10 w-full rounded-lg" />
+          {TABLE_ROW_PLACEHOLDERS.map((index) => (
+            <SkeletonBar key={index} className="h-9 w-full" />
+          ))}
+        </div>
+      </Panel>
+
+      <Panel
+        id="comparison-loading"
+        title="Latest observed level vs historical mean baseline"
+        description="Two separate values per station: the most recent recorded reading, and the average of the station's available readings."
+        icon={Scale}
+      >
+        <div aria-hidden="true" className="flex flex-col gap-4">
+          <SkeletonBar className="h-16 w-full rounded-lg" />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <SkeletonBar className="h-24 w-full rounded-lg" />
+            <SkeletonBar className="h-24 w-full rounded-lg" />
+            <SkeletonBar className="h-24 w-full rounded-lg" />
+          </div>
+          <SkeletonBar className="h-10 w-full rounded-lg" />
+          <div className="flex flex-col gap-2">
+            {COMPARISON_ROW_PLACEHOLDERS.map((index) => (
+              <SkeletonBar key={index} className="h-16 w-full rounded-lg" />
+            ))}
+          </div>
+        </div>
+      </Panel>
+
+      <Panel
+        id="how-to-read-loading"
+        title="How to read these estimates"
+        description="What the values mean, and what they cannot be used for."
+        icon={BookOpen}
+      >
+        <div
+          aria-hidden="true"
+          className="grid grid-cols-1 gap-4 md:grid-cols-2"
+        >
+          {METRIC_PLACEHOLDERS.map((index) => (
+            <SkeletonBar key={index} className="h-36 w-full rounded-lg" />
+          ))}
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   Request-time content
+   -------------------------------------------------------------------------- */
+async function PredictionsContent() {
   const [readingsPayload, baselinesPayload, summary] = await Promise.all([
     getGroundwaterReadings(),
     getStationBaselines(),
@@ -788,7 +1071,12 @@ export default async function PredictionsPage() {
 
   return (
     <div className="flex flex-col gap-6 lg:gap-8">
-      <PageIntro forecastMethod={baselineMeta.forecast_method} period={period} />
+      <PageIntro
+        forecastMethod={baselineMeta.forecast_method}
+        period={period}
+        unit={unit}
+        minHistory={baselineMeta.min_history}
+      />
 
       <SummaryMetrics
         totalStations={summary.unique_stations}
@@ -819,5 +1107,16 @@ export default async function PredictionsPage() {
         disclaimer={baselineMeta.disclaimer}
       />
     </div>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   Page
+   -------------------------------------------------------------------------- */
+export default function PredictionsPage() {
+  return (
+    <Suspense fallback={<PredictionsFallback />}>
+      <PredictionsContent />
+    </Suspense>
   );
 }

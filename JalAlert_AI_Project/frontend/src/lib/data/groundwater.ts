@@ -1,11 +1,11 @@
 import "server-only";
 
-import { readFile } from "node:fs/promises";
-import path from "node:path";
-import { cacheLife } from "next/cache";
+import { cache } from "react";
 
+import { apiGet, apiGetAllPages } from "../api/client";
 import type {
   BaselineStatus,
+  BaselineStatusCounts,
   GroundwaterDataset,
   GroundwaterMetadata,
   GroundwaterReading,
@@ -15,379 +15,650 @@ import type {
   StationBaselinesPayload,
 } from "../types/groundwater";
 
-const READINGS_FILE = "groundwater-readings.json";
-const BASELINES_FILE = "station-baselines.json";
+/**
+ * Central groundwater data loader backed by the FastAPI backend.
+ *
+ * All public getters share one request-scoped pipeline (`loadSnapshot`), so a
+ * page that calls several getters triggers each backend request only once.
+ * Every backend response is validated at runtime; nothing falls back to static
+ * data, and malformed or inconsistent responses throw a descriptive error.
+ */
 
-const BASELINE_STATUSES: readonly BaselineStatus[] = ["ok", "insufficient_history"];
-const DATASETS: readonly GroundwaterDataset[] = ["groundwater_readings", "station_baselines"];
+const READINGS_PATH = "/api/v1/groundwater/readings";
+const PREDICTIONS_PATH = "/api/v1/predictions";
+const OVERVIEW_PATH = "/api/v1/analytics/overview";
+const LEVEL_STATISTICS_PATH = "/api/v1/analytics/groundwater-levels";
 
-export class GroundwaterDataError extends Error {
+const DATE_RANGE_BASIS =
+  "Observation dates of all groundwater readings, including readings without a recorded groundwater level";
+const LEVEL_TOLERANCE = 1e-9;
+const SAMPLE_SIZE = 3;
+
+type JsonRecord = Record<string, unknown>;
+
+class GroundwaterDataError extends Error {
   constructor(message: string) {
-    super(message);
+    super(`Groundwater API data error: ${message}`);
     this.name = "GroundwaterDataError";
   }
 }
 
-/* -------------------------------------------------------------------------- */
-/* Validation helpers                                                          */
-/* -------------------------------------------------------------------------- */
+// ---------------------------------------------------------------------------
+// Runtime validation helpers
+// ---------------------------------------------------------------------------
 
-type JsonRecord = Record<string, unknown>;
-
-/** `file` is the JSON file name; `at` is the path being validated, e.g. "readings[12]". */
-interface Ctx {
-  file: string;
-  at: string;
+function describeValue(value: unknown): string {
+  return JSON.stringify(value) ?? String(value);
 }
 
-function fail(c: Ctx, key: string | undefined, problem: string): never {
-  const location = key === undefined ? c.at : `${c.at}.${key}`;
-  throw new GroundwaterDataError(`${c.file}: ${location} ${problem}`);
+function asRecord(value: unknown, context: string): JsonRecord {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new GroundwaterDataError(`${context} is not a JSON object`);
+  }
+  return value as JsonRecord;
 }
 
-function describe(value: unknown): string {
-  if (value === null) return "null";
-  if (Array.isArray(value)) return "array";
-  return typeof value;
-}
-
-function isRecord(value: unknown): value is JsonRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function asRecord(value: unknown, c: Ctx): JsonRecord {
-  if (!isRecord(value)) fail(c, undefined, `must be an object, got ${describe(value)}`);
+function readString(
+  record: JsonRecord,
+  field: string,
+  context: string,
+  options: { allowEmpty?: boolean } = {},
+): string {
+  const value = record[field];
+  if (typeof value !== "string") {
+    throw new GroundwaterDataError(
+      `${context}.${field} must be a string, received ${describeValue(value)}`,
+    );
+  }
+  if (!options.allowEmpty && value.trim().length === 0) {
+    throw new GroundwaterDataError(`${context}.${field} must not be empty`);
+  }
   return value;
 }
 
-function readField(obj: JsonRecord, key: string, c: Ctx): unknown {
-  if (!(key in obj)) fail(c, key, "is missing");
-  return obj[key];
+function readNullableString(
+  record: JsonRecord,
+  field: string,
+  context: string,
+): string | null {
+  if (record[field] === null) {
+    return null;
+  }
+  return readString(record, field, context, { allowEmpty: true });
 }
 
-function readString(obj: JsonRecord, key: string, c: Ctx): string {
-  const value = readField(obj, key, c);
-  if (typeof value !== "string") fail(c, key, `must be a string, got ${describe(value)}`);
-  return value;
-}
-
-function readNullableString(obj: JsonRecord, key: string, c: Ctx): string | null {
-  const value = readField(obj, key, c);
-  if (value === null) return null;
-  if (typeof value !== "string") fail(c, key, `must be a string or null, got ${describe(value)}`);
-  return value;
-}
-
-function readNumber(obj: JsonRecord, key: string, c: Ctx): number {
-  const value = readField(obj, key, c);
+function readFiniteNumber(
+  record: JsonRecord,
+  field: string,
+  context: string,
+): number {
+  const value = record[field];
   if (typeof value !== "number" || !Number.isFinite(value)) {
-    fail(c, key, `must be a finite number, got ${describe(value)} (${String(value)})`);
+    throw new GroundwaterDataError(
+      `${context}.${field} must be a finite number, received ${describeValue(value)}`,
+    );
   }
   return value;
 }
 
-function readNullableNumber(obj: JsonRecord, key: string, c: Ctx): number | null {
-  const value = readField(obj, key, c);
-  if (value === null) return null; // preserved exactly; never coerced to 0
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    fail(c, key, `must be a finite number or null, got ${describe(value)} (${String(value)})`);
+function readNullableFiniteNumber(
+  record: JsonRecord,
+  field: string,
+  context: string,
+): number | null {
+  if (record[field] === null) {
+    return null;
+  }
+  return readFiniteNumber(record, field, context);
+}
+
+function readInteger(
+  record: JsonRecord,
+  field: string,
+  context: string,
+  minimum: number,
+): number {
+  const value = record[field];
+  if (typeof value !== "number" || !Number.isInteger(value) || value < minimum) {
+    throw new GroundwaterDataError(
+      `${context}.${field} must be an integer >= ${minimum}, received ${describeValue(value)}`,
+    );
   }
   return value;
 }
 
-function readCount(obj: JsonRecord, key: string, c: Ctx): number {
-  const value = readNumber(obj, key, c);
-  if (!Number.isInteger(value) || value < 0) {
-    fail(c, key, `must be a non-negative integer, got ${value}`);
+/**
+ * Returns the YYYY-MM-DD part of a date or ISO datetime string, or null when the
+ * value is not a real calendar date.
+ */
+function parseIsoDate(value: string): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$/.exec(value);
+  if (!match) {
+    return null;
   }
-  return value;
+  const [, year, month, day] = match;
+  if (!year || !month || !day) {
+    return null;
+  }
+  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  const isRealDate =
+    date.getUTCFullYear() === Number(year) &&
+    date.getUTCMonth() === Number(month) - 1 &&
+    date.getUTCDate() === Number(day);
+  return isRealDate ? `${year}-${month}-${day}` : null;
 }
 
-function readLiteral<T extends string>(
-  obj: JsonRecord,
-  key: string,
-  c: Ctx,
-  allowed: readonly T[],
-): T {
-  const value = readString(obj, key, c);
-  const match = allowed.find((candidate) => candidate === value);
-  if (match === undefined) {
-    fail(c, key, `must be one of ${allowed.map((a) => `"${a}"`).join(", ")}, got "${value}"`);
+function readIsoDate(
+  record: JsonRecord,
+  field: string,
+  context: string,
+): string {
+  const text = readString(record, field, context);
+  const date = parseIsoDate(text);
+  if (date === null) {
+    throw new GroundwaterDataError(
+      `${context}.${field} must be a calendar date (YYYY-MM-DD), received ${describeValue(text)}`,
+    );
   }
-  return match;
+  return date;
 }
 
-const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+function readNullableIsoDate(
+  record: JsonRecord,
+  field: string,
+  context: string,
+): string | null {
+  if (record[field] === null) {
+    return null;
+  }
+  return readIsoDate(record, field, context);
+}
 
-function isValidIsoDate(value: string): boolean {
-  const match = ISO_DATE.exec(value);
-  if (!match) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return (
-    date.getUTCFullYear() === year &&
-    date.getUTCMonth() === month - 1 &&
-    date.getUTCDate() === day
+function joinDistinct(values: readonly string[], separator: string): string {
+  const distinct = new Set(
+    values.map((value) => value.trim()).filter((value) => value.length > 0),
+  );
+  return [...distinct].sort().join(separator);
+}
+
+function sample(values: readonly string[]): string {
+  const shown = values.slice(0, SAMPLE_SIZE).join("; ");
+  return values.length > SAMPLE_SIZE
+    ? `${shown}; … (${values.length} total)`
+    : shown;
+}
+
+// ---------------------------------------------------------------------------
+// Canonical station_id
+// ---------------------------------------------------------------------------
+
+/** numpy-style rounding to 4 decimals (round half to even on value * 10^4). */
+function roundTo4Decimals(value: number): number {
+  const scaled = value * 10_000;
+  const floor = Math.floor(scaled);
+  const fraction = scaled - floor;
+  let rounded: number;
+  if (fraction < 0.5) {
+    rounded = floor;
+  } else if (fraction > 0.5) {
+    rounded = floor + 1;
+  } else {
+    rounded = floor % 2 === 0 ? floor : floor + 1;
+  }
+  return rounded / 10_000;
+}
+
+/**
+ * Formats a coordinate like Python's `str(round(value, 4))`, which keeps a
+ * trailing ".0" for whole numbers (13 -> "13.0") and drops other trailing zeros.
+ */
+function formatCoordinate(value: number, context: string): string {
+  const text = String(roundTo4Decimals(value));
+  if (/e/i.test(text)) {
+    throw new GroundwaterDataError(
+      `${context} coordinate ${value} cannot be formatted for a station_id`,
+    );
+  }
+  return text.includes(".") ? text : `${text}.0`;
+}
+
+/** Station + " (" + latitude(4dp) + ", " + longitude(4dp) + ")" */
+function buildStationId(
+  station: string,
+  latitude: number,
+  longitude: number,
+  context: string,
+): string {
+  return `${station} (${formatCoordinate(latitude, `${context}.latitude`)}, ${formatCoordinate(longitude, `${context}.longitude`)})`;
+}
+
+// ---------------------------------------------------------------------------
+// Readings
+// ---------------------------------------------------------------------------
+
+interface ParsedRawReading {
+  stationId: string;
+  station: string;
+  recordDate: string;
+  level: number | null;
+  latitude: number;
+  longitude: number;
+  district: string;
+  state: string;
+  tehsil: string;
+  block: string | null;
+  village: string | null;
+  agency: string | null;
+}
+
+function parseRawReading(raw: unknown, index: number): ParsedRawReading {
+  const context = `readings[${index}]`;
+  const record = asRecord(raw, context);
+
+  const station = readString(record, "station", context);
+  const latitude = readFiniteNumber(record, "latitude", context);
+  const longitude = readFiniteNumber(record, "longitude", context);
+
+  return {
+    stationId: buildStationId(station, latitude, longitude, context),
+    station,
+    recordDate: readIsoDate(record, "record_date", context),
+    level: readNullableFiniteNumber(record, "groundwater_level_m_bgl", context),
+    latitude,
+    longitude,
+    district: readString(record, "district", context),
+    state: readString(record, "state", context),
+    tehsil: readString(record, "tehsil", context, { allowEmpty: true }),
+    block: readNullableString(record, "block", context),
+    village: readNullableString(record, "village", context),
+    agency: readNullableString(record, "agency", context),
+  };
+}
+
+function toGroundwaterReading(
+  parsed: ParsedRawReading,
+  level: number,
+): GroundwaterReading {
+  return {
+    station_id: parsed.stationId,
+    Station: parsed.station,
+    record_date: parsed.recordDate,
+    groundwater_level_m_bgl: level,
+    Latitude: parsed.latitude,
+    Longitude: parsed.longitude,
+    District: parsed.district,
+    State: parsed.state,
+    Tehsil: parsed.tehsil,
+    Block: parsed.block,
+    Village: parsed.village,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Predictions (station baselines)
+// ---------------------------------------------------------------------------
+
+interface ParsedPredictions {
+  baselines: StationBaseline[];
+  disclaimers: string[];
+  minHistory: number;
+}
+
+function parseBaselineStatus(
+  record: JsonRecord,
+  context: string,
+): BaselineStatus {
+  const status = readString(record, "status", context);
+  if (status === "ok" || status === "insufficient_history") {
+    return status;
+  }
+  throw new GroundwaterDataError(
+    `${context}.status ${describeValue(status)} is not supported by the frontend types (expected "ok" or "insufficient_history")`,
   );
 }
 
-function checkDate(value: string, key: string, c: Ctx): string {
-  if (!isValidIsoDate(value)) fail(c, key, `must be a valid YYYY-MM-DD date, got "${value}"`);
-  return value;
-}
+function parsePredictions(payload: unknown): ParsedPredictions {
+  const envelope = asRecord(payload, "predictions response");
 
-function readDate(obj: JsonRecord, key: string, c: Ctx): string {
-  return checkDate(readString(obj, key, c), key, c);
-}
-
-function readNullableDate(obj: JsonRecord, key: string, c: Ctx): string | null {
-  const value = readNullableString(obj, key, c);
-  return value === null ? null : checkDate(value, key, c);
-}
-
-function readTimestamp(obj: JsonRecord, key: string, c: Ctx): string {
-  const value = readString(obj, key, c);
-  if (!/^\d{4}-\d{2}-\d{2}T/.test(value) || Number.isNaN(Date.parse(value))) {
-    fail(c, key, `must be an ISO 8601 timestamp, got "${value}"`);
-  }
-  return value;
-}
-
-function readNonEmptyString(obj: JsonRecord, key: string, c: Ctx): string {
-  const value = readString(obj, key, c);
-  if (value.trim() === "") fail(c, key, "must not be empty");
-  return value;
-}
-
-function readArray(obj: JsonRecord, key: string, c: Ctx): readonly unknown[] {
-  const value = readField(obj, key, c);
-  if (!Array.isArray(value)) fail(c, key, `must be an array, got ${describe(value)}`);
-  const items: readonly unknown[] = value;
-  return items;
-}
-
-/* -------------------------------------------------------------------------- */
-/* Structure validators                                                        */
-/* -------------------------------------------------------------------------- */
-
-function validateMetadata(
-  value: unknown,
-  file: string,
-  expectedDataset: GroundwaterDataset,
-): GroundwaterMetadata {
-  const c: Ctx = { file, at: "metadata" };
-  const obj = asRecord(value, c);
-
-  const dataset = readLiteral(obj, "dataset", c, DATASETS);
-  if (dataset !== expectedDataset) {
-    fail(c, "dataset", `must be "${expectedDataset}" for this file, got "${dataset}"`);
-  }
-
-  return {
-    schema_version: readNumber(obj, "schema_version", c),
-    dataset,
-    generated_at: readTimestamp(obj, "generated_at", c),
-    data_kind: readLiteral(obj, "data_kind", c, ["generated_snapshot"] as const),
-    source: readString(obj, "source", c),
-    district: readString(obj, "district", c),
-    state: readString(obj, "state", c),
-    groundwater_level_unit: readString(obj, "groundwater_level_unit", c),
-    min_history: readNumber(obj, "min_history", c),
-    forecast_method: readString(obj, "forecast_method", c),
-    disclaimer: readString(obj, "disclaimer", c),
-  };
-}
-
-function validateSummary(value: unknown, file: string): GroundwaterSummary {
-  const c: Ctx = { file, at: "summary" };
-  const obj = asRecord(value, c);
-
-  const rangeCtx: Ctx = { file, at: "summary.date_range" };
-  const range = asRecord(readField(obj, "date_range", c), rangeCtx);
-
-  const countsCtx: Ctx = { file, at: "summary.baseline_status_counts" };
-  const counts = asRecord(readField(obj, "baseline_status_counts", c), countsCtx);
-
-  return {
-    total_records: readCount(obj, "total_records", c),
-    valid_observations: readCount(obj, "valid_observations", c),
-    unavailable_observations: readCount(obj, "unavailable_observations", c),
-    unique_stations: readCount(obj, "unique_stations", c),
-    date_range: {
-      start: readString(range, "start", rangeCtx),
-      end: readString(range, "end", rangeCtx),
-      basis: readString(range, "basis", rangeCtx),
-    },
-    baseline_status_counts: {
-      ok: readCount(counts, "ok", countsCtx),
-      insufficient_history: readCount(counts, "insufficient_history", countsCtx),
-    },
-  };
-}
-
-function validateReading(value: unknown, file: string, index: number): GroundwaterReading {
-  const c: Ctx = { file, at: `readings[${index}]` };
-  const obj = asRecord(value, c);
-
-  const latitude = readNumber(obj, "Latitude", c);
-  if (latitude < -90 || latitude > 90) fail(c, "Latitude", `must be within [-90, 90], got ${latitude}`);
-  const longitude = readNumber(obj, "Longitude", c);
-  if (longitude < -180 || longitude > 180) {
-    fail(c, "Longitude", `must be within [-180, 180], got ${longitude}`);
-  }
-
-  return {
-    station_id: readNonEmptyString(obj, "station_id", c),
-    Station: readString(obj, "Station", c),
-    record_date: readDate(obj, "record_date", c),
-    groundwater_level_m_bgl: readNumber(obj, "groundwater_level_m_bgl", c),
-    Latitude: latitude,
-    Longitude: longitude,
-    District: readString(obj, "District", c),
-    State: readString(obj, "State", c),
-    Tehsil: readString(obj, "Tehsil", c),
-    Block: readNullableString(obj, "Block", c),
-    Village: readNullableString(obj, "Village", c),
-  };
-}
-
-function validateBaseline(value: unknown, file: string, index: number): StationBaseline {
-  const c: Ctx = { file, at: `stations[${index}]` };
-  const obj = asRecord(value, c);
-
-  return {
-    station_id: readNonEmptyString(obj, "station_id", c),
-    latest_observed_date: readNullableDate(obj, "latest_observed_date", c),
-    latest_observed_level_m_bgl: readNullableNumber(obj, "latest_observed_level_m_bgl", c),
-    predicted_level_m_bgl: readNullableNumber(obj, "predicted_level_m_bgl", c),
-    observation_count: readCount(obj, "observation_count", c),
-    forecast_method: readString(obj, "forecast_method", c),
-    status: readLiteral(obj, "status", c, BASELINE_STATUSES),
-    history_std_m: readNullableNumber(obj, "history_std_m", c),
-  };
-}
-
-function validateReadingsPayload(value: unknown, file: string): GroundwaterReadingsPayload {
-  const root: Ctx = { file, at: "$" };
-  const obj = asRecord(value, root);
-
-  const metadata = validateMetadata(readField(obj, "metadata", root), file, "groundwater_readings");
-  const summary = validateSummary(readField(obj, "summary", root), file);
-  const readings = readArray(obj, "readings", root).map((item, index) =>
-    validateReading(item, file, index),
-  );
-
-  if (readings.length !== summary.valid_observations) {
-    fail(
-      root,
-      "readings",
-      `has ${readings.length} records but summary.valid_observations is ${summary.valid_observations}`,
+  if (envelope["success"] !== true) {
+    const message =
+      typeof envelope["message"] === "string" ? envelope["message"] : "no message";
+    throw new GroundwaterDataError(
+      `predictions response reported failure: ${message}`,
     );
   }
 
-  return { metadata, summary, readings };
-}
+  const minHistory = readInteger(envelope, "min_history", "predictions response", 1);
 
-function validateBaselinesPayload(value: unknown, file: string): StationBaselinesPayload {
-  const root: Ctx = { file, at: "$" };
-  const obj = asRecord(value, root);
+  const data = envelope["data"];
+  if (!Array.isArray(data)) {
+    throw new GroundwaterDataError("predictions response.data is not an array");
+  }
+  if (data.length === 0) {
+    throw new GroundwaterDataError("predictions response.data is empty");
+  }
 
-  const metadata = validateMetadata(readField(obj, "metadata", root), file, "station_baselines");
-  const summary = validateSummary(readField(obj, "summary", root), file);
-  const stations = readArray(obj, "stations", root).map((item, index) =>
-    validateBaseline(item, file, index),
-  );
+  const seenIds = new Set<string>();
+  const disclaimers: string[] = [];
+  const baselines = data.map((item: unknown, index): StationBaseline => {
+    const context = `predictions.data[${index}]`;
+    const record = asRecord(item, context);
 
-  // station_id is the unique identifier in this file.
-  const seen = new Map<string, number>();
-  stations.forEach((station, index) => {
-    const firstIndex = seen.get(station.station_id);
-    if (firstIndex !== undefined) {
-      fail(
-        { file, at: `stations[${index}]` },
-        "station_id",
-        `"${station.station_id}" duplicates stations[${firstIndex}]`,
+    const stationId = readString(record, "station_id", context);
+    if (seenIds.has(stationId)) {
+      throw new GroundwaterDataError(
+        `${context}.station_id ${describeValue(stationId)} is duplicated`,
       );
     }
-    seen.set(station.station_id, index);
+    seenIds.add(stationId);
+
+    const status = parseBaselineStatus(record, context);
+    const predicted = readNullableFiniteNumber(
+      record,
+      "predicted_level_m_bgl",
+      context,
+    );
+    if (status === "ok" && predicted === null) {
+      throw new GroundwaterDataError(
+        `${context} has status "ok" but no predicted_level_m_bgl`,
+      );
+    }
+    if (status === "insufficient_history" && predicted !== null) {
+      throw new GroundwaterDataError(
+        `${context} has status "insufficient_history" but a predicted_level_m_bgl`,
+      );
+    }
+
+    disclaimers.push(readString(record, "disclaimer", context));
+
+    return {
+      station_id: stationId,
+      latest_observed_date: readNullableIsoDate(
+        record,
+        "latest_observed_date",
+        context,
+      ),
+      latest_observed_level_m_bgl: readNullableFiniteNumber(
+        record,
+        "latest_observed_level_m_bgl",
+        context,
+      ),
+      predicted_level_m_bgl: predicted,
+      observation_count: readInteger(record, "observation_count", context, 0),
+      forecast_method: readString(record, "forecast_method", context),
+      status,
+      history_std_m: readNullableFiniteNumber(record, "history_std_m", context),
+    };
   });
 
-  if (stations.length !== summary.unique_stations) {
-    fail(
-      root,
-      "stations",
-      `has ${stations.length} records but summary.unique_stations is ${summary.unique_stations}`,
-    );
-  }
-
-  // Consistency between the file's own records and its summary (no recalculation of baselines).
-  const ok = stations.filter((s) => s.status === "ok").length;
-  const insufficient = stations.length - ok;
-  const expected = summary.baseline_status_counts;
-  if (ok !== expected.ok || insufficient !== expected.insufficient_history) {
-    fail(
-      root,
-      "stations",
-      `status counts (ok=${ok}, insufficient_history=${insufficient}) do not match ` +
-        `summary.baseline_status_counts (ok=${expected.ok}, insufficient_history=${expected.insufficient_history})`,
-    );
-  }
-
-  return { metadata, summary, stations };
+  return { baselines, disclaimers, minHistory };
 }
 
-/* -------------------------------------------------------------------------- */
-/* File access                                                                 */
-/* -------------------------------------------------------------------------- */
+function countStatuses(baselines: readonly StationBaseline[]): BaselineStatusCounts {
+  const counts: BaselineStatusCounts = { ok: 0, insufficient_history: 0 };
+  for (const baseline of baselines) {
+    counts[baseline.status] += 1;
+  }
+  return counts;
+}
 
-async function readJsonFile(fileName: string): Promise<unknown> {
-  // Next runs from the frontend directory, so process.cwd() is `frontend/`.
-  const filePath = path.join(process.cwd(), "public", "data", fileName);
+// ---------------------------------------------------------------------------
+// Analytics
+// ---------------------------------------------------------------------------
 
-  let raw: string;
-  try {
-    raw = await readFile(filePath, "utf8");
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+interface ParsedOverview {
+  totalStations: number;
+  totalReadings: number;
+  validReadings: number;
+  missingReadings: number;
+  firstObservation: string;
+  lastObservation: string;
+}
+
+function parseOverview(payload: unknown): ParsedOverview {
+  const context = "analytics overview";
+  const record = asRecord(payload, `${context} response`);
+
+  const totalReadings = readInteger(record, "total_readings", context, 0);
+  const validReadings = readInteger(record, "valid_readings", context, 0);
+  const missingReadings = readInteger(record, "missing_readings", context, 0);
+
+  if (validReadings + missingReadings !== totalReadings) {
+    throw new GroundwaterDataError(
+      `${context}: valid_readings (${validReadings}) + missing_readings (${missingReadings}) does not equal total_readings (${totalReadings})`,
+    );
+  }
+  if (totalReadings === 0) {
+    throw new GroundwaterDataError(`${context}: backend holds no readings`);
+  }
+
+  const firstObservation = readNullableIsoDate(record, "first_observation", context);
+  const lastObservation = readNullableIsoDate(record, "last_observation", context);
+  if (firstObservation === null || lastObservation === null) {
+    throw new GroundwaterDataError(
+      `${context}: first_observation and last_observation are required when readings exist`,
+    );
+  }
+  if (firstObservation > lastObservation) {
+    throw new GroundwaterDataError(
+      `${context}: first_observation (${firstObservation}) is after last_observation (${lastObservation})`,
+    );
+  }
+
+  return {
+    totalStations: readInteger(record, "total_stations", context, 1),
+    totalReadings,
+    validReadings,
+    missingReadings,
+    firstObservation,
+    lastObservation,
+  };
+}
+
+interface ParsedLevelStatistics {
+  unit: string;
+  min: number | null;
+  max: number | null;
+}
+
+function parseLevelStatistics(payload: unknown): ParsedLevelStatistics {
+  const context = "groundwater level statistics";
+  const record = asRecord(payload, `${context} response`);
+
+  const mean = readNullableFiniteNumber(record, "mean_level_m_bgl", context);
+  const min = readNullableFiniteNumber(record, "min_level_m_bgl", context);
+  const max = readNullableFiniteNumber(record, "max_level_m_bgl", context);
+  if (mean !== null && min !== null && max !== null) {
+    if (min > mean || mean > max) {
       throw new GroundwaterDataError(
-        `${fileName}: file not found at ${filePath}. Run the Python exporter to generate it.`,
+        `${context}: expected min <= mean <= max, received ${min}, ${mean}, ${max}`,
       );
     }
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new GroundwaterDataError(`${fileName}: could not read ${filePath}: ${reason}`);
   }
 
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return parsed;
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new GroundwaterDataError(`${fileName}: invalid JSON: ${reason}`);
+  return { unit: readString(record, "unit", context), min, max };
+}
+
+// ---------------------------------------------------------------------------
+// Shared pipeline
+// ---------------------------------------------------------------------------
+
+interface MetadataBase {
+  source: string;
+  district: string;
+  state: string;
+  groundwater_level_unit: string;
+  min_history: number;
+  forecast_method: string;
+  disclaimer: string;
+}
+
+interface GroundwaterSnapshot {
+  readings: GroundwaterReading[];
+  baselines: StationBaseline[];
+  summary: GroundwaterSummary;
+  metadataBase: MetadataBase;
+}
+
+function assertConsistent(
+  rawReadings: readonly ParsedRawReading[],
+  validReadings: readonly GroundwaterReading[],
+  baselines: readonly StationBaseline[],
+  overview: ParsedOverview,
+  levels: ParsedLevelStatistics,
+): void {
+  if (rawReadings.length !== overview.totalReadings) {
+    throw new GroundwaterDataError(
+      `fetched ${rawReadings.length} readings but the overview reports ${overview.totalReadings}; the backend data may have changed between requests`,
+    );
+  }
+  if (validReadings.length !== overview.validReadings) {
+    throw new GroundwaterDataError(
+      `${validReadings.length} readings have a groundwater level but the overview reports ${overview.validReadings} valid readings`,
+    );
+  }
+  if (rawReadings.length - validReadings.length !== overview.missingReadings) {
+    throw new GroundwaterDataError(
+      `${rawReadings.length - validReadings.length} readings lack a groundwater level but the overview reports ${overview.missingReadings} missing readings`,
+    );
+  }
+  if (validReadings.length === 0) {
+    throw new GroundwaterDataError("no reading has a groundwater level");
+  }
+
+  const readingIds = new Set(rawReadings.map((reading) => reading.stationId));
+  const baselineIds = new Set(baselines.map((baseline) => baseline.station_id));
+  const missingBaselines = [...readingIds].filter((id) => !baselineIds.has(id));
+  const unmatchedBaselines = [...baselineIds].filter((id) => !readingIds.has(id));
+  if (missingBaselines.length > 0 || unmatchedBaselines.length > 0) {
+    throw new GroundwaterDataError(
+      `station_id mismatch between readings and predictions (the canonical station_id format may have drifted). Readings without a baseline: ${sample(missingBaselines) || "none"}. Baselines without readings: ${sample(unmatchedBaselines) || "none"}`,
+    );
+  }
+  if (overview.totalStations !== baselineIds.size) {
+    throw new GroundwaterDataError(
+      `overview reports ${overview.totalStations} stations but predictions contain ${baselineIds.size}`,
+    );
+  }
+
+  const fetchedLevels = validReadings.map(
+    (reading) => reading.groundwater_level_m_bgl,
+  );
+  const fetchedMin = Math.min(...fetchedLevels);
+  const fetchedMax = Math.max(...fetchedLevels);
+  if (
+    levels.min === null ||
+    levels.max === null ||
+    Math.abs(fetchedMin - levels.min) > LEVEL_TOLERANCE ||
+    Math.abs(fetchedMax - levels.max) > LEVEL_TOLERANCE
+  ) {
+    throw new GroundwaterDataError(
+      `groundwater level statistics (min ${levels.min}, max ${levels.max}) disagree with the fetched readings (min ${fetchedMin}, max ${fetchedMax})`,
+    );
   }
 }
 
-/* -------------------------------------------------------------------------- */
-/* Public API                                                                  */
-/* -------------------------------------------------------------------------- */
+const loadSnapshot = cache(async (): Promise<GroundwaterSnapshot> => {
+  const [rawItems, predictionsPayload, overviewPayload, levelsPayload] =
+    await Promise.all([
+      apiGetAllPages<unknown>(READINGS_PATH, "readings"),
+      apiGet<unknown>(PREDICTIONS_PATH),
+      apiGet<unknown>(OVERVIEW_PATH),
+      apiGet<unknown>(LEVEL_STATISTICS_PATH),
+    ]);
 
-/** All historical readings plus shared metadata and summary. */
+  if (rawItems.length === 0) {
+    throw new GroundwaterDataError("readings endpoint returned no records");
+  }
+
+  const rawReadings = rawItems.map(parseRawReading);
+  const predictions = parsePredictions(predictionsPayload);
+  const overview = parseOverview(overviewPayload);
+  const levels = parseLevelStatistics(levelsPayload);
+
+  // Records without a groundwater level are excluded, never converted to 0.
+  const readings: GroundwaterReading[] = [];
+  for (const parsed of rawReadings) {
+    if (parsed.level !== null) {
+      readings.push(toGroundwaterReading(parsed, parsed.level));
+    }
+  }
+
+  assertConsistent(rawReadings, readings, predictions.baselines, overview, levels);
+
+  const agencies = joinDistinct(
+    rawReadings.flatMap((reading) => (reading.agency === null ? [] : [reading.agency])),
+    ", ",
+  );
+
+  return {
+    readings,
+    baselines: predictions.baselines,
+    summary: {
+      total_records: overview.totalReadings,
+      valid_observations: overview.validReadings,
+      unavailable_observations: overview.missingReadings,
+      unique_stations: overview.totalStations,
+      date_range: {
+        start: overview.firstObservation,
+        end: overview.lastObservation,
+        basis: DATE_RANGE_BASIS,
+      },
+      baseline_status_counts: countStatuses(predictions.baselines),
+    },
+    metadataBase: {
+      source: agencies
+        ? `JalAlert AI backend API (/api/v1); readings reported by ${agencies}`
+        : "JalAlert AI backend API (/api/v1)",
+      district: joinDistinct(rawReadings.map((reading) => reading.district), ", "),
+      state: joinDistinct(rawReadings.map((reading) => reading.state), ", "),
+      groundwater_level_unit: levels.unit,
+      min_history: predictions.minHistory,
+      forecast_method: joinDistinct(
+        predictions.baselines.map((baseline) => baseline.forecast_method),
+        ", ",
+      ),
+      disclaimer: joinDistinct(predictions.disclaimers, " "),
+    },
+  };
+});
+
+function buildMetadata(
+  dataset: GroundwaterDataset,
+  base: MetadataBase,
+): GroundwaterMetadata {
+  return {
+    schema_version: null,
+    dataset,
+    generated_at: null,
+    data_kind: "api_response",
+    ...base,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Public getters
+// ---------------------------------------------------------------------------
+
 export async function getGroundwaterReadings(): Promise<GroundwaterReadingsPayload> {
-  "use cache";
-  cacheLife("max");
-  return validateReadingsPayload(await readJsonFile(READINGS_FILE), READINGS_FILE);
+  const snapshot = await loadSnapshot();
+  return {
+    metadata: buildMetadata("groundwater_readings", snapshot.metadataBase),
+    summary: snapshot.summary,
+    readings: snapshot.readings,
+  };
 }
 
-/** One baseline record per station (`station_id` is unique) plus metadata and summary. */
 export async function getStationBaselines(): Promise<StationBaselinesPayload> {
-  "use cache";
-  cacheLife("max");
-  return validateBaselinesPayload(await readJsonFile(BASELINES_FILE), BASELINES_FILE);
+  const snapshot = await loadSnapshot();
+  return {
+    metadata: buildMetadata("station_baselines", snapshot.metadataBase),
+    summary: snapshot.summary,
+    stations: snapshot.baselines,
+  };
 }
 
-/** Shared dataset summary, taken from the readings snapshot. */
 export async function getGroundwaterSummary(): Promise<GroundwaterSummary> {
-  const { summary } = await getGroundwaterReadings();
-  return summary;
+  const snapshot = await loadSnapshot();
+  return snapshot.summary;
 }

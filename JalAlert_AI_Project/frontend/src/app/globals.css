@@ -13,45 +13,46 @@
   color-scheme: light;
 
   /* Backgrounds and surfaces */
-  --background: #f6f8f7;          /* app canvas: warm, very light neutral */
+  --background: #f7f6f2;          /* app canvas: warm off-white */
   --surface: #ffffff;             /* cards, panels, popovers */
-  --surface-muted: #f0f4f2;       /* table headers, subtle wells */
+  --surface-muted: #f1f0ec;       /* table headers, subtle wells */
 
-  /* Text hierarchy (all pass WCAG AA 4.5:1 on --surface and --background) */
-  --foreground: #172b2a;          /* primary: deep navy-charcoal, green undertone */
-  --foreground-secondary: #4a5c59;/* supporting copy, labels */
-  --foreground-muted: #647572;    /* captions, metadata, placeholders */
+  /* Text hierarchy (all pass WCAG AA 4.5:1 on --surface, --background and
+     --surface-muted) */
+  --foreground: #0f1e33;          /* primary: deep navy */
+  --foreground-secondary: #3f4d63;/* supporting copy, labels: slate */
+  --foreground-muted: #5b6a80;    /* captions, metadata, placeholders */
 
   /* Borders */
-  --border: #e5ecE9;              /* hairlines, card edges */
-  --border-strong: #d6e1dd;       /* dividers that need more presence */
-  --input-border: #8a9996;        /* form-control edges, about 3:1 on white */
+  --border: #e6e4de;              /* hairlines, card edges */
+  --border-strong: #d4d1c9;       /* dividers that need more presence */
+  --input-border: #8a8f98;        /* form-control edges, about 3:1 on white */
 
-  /* Accent: teal-green */
-  --accent: #147d72;
-  --accent-hover: #10665e;
-  --accent-soft: #eaf5f2;
+  /* Accent: rich emerald */
+  --accent: #047857;
+  --accent-hover: #065f46;
+  --accent-soft: #e6f4ed;
   --accent-foreground: #ffffff;   /* text on solid accent */
-  --ring: #147d72;                /* focus indicator */
-  --selection: #cbe7e2;
+  --ring: #047857;                /* focus indicator */
+  --selection: #c6e8d9;
 
   /* Status (solid = text/icons/borders, soft = tinted backgrounds) */
-  --success: #21865b;
-  --success-soft: #e8f4ee;
-  --warning: #9f650f;             /* darkened from #b7791f to pass AA as text */
-  --warning-soft: #fbf3e2;
-  --danger: #bc4a4a;              /* adjusted from #c65353 to pass AA as text */
-  --danger-soft: #fbecec;
+  --success: #1f7a4a;
+  --success-soft: #e7f4ec;
+  --warning: #92580a;             /* dark amber: passes AA as text on soft */
+  --warning-soft: #fcf3e0;
+  --danger: #b42d2d;              /* passes AA as text on soft */
+  --danger-soft: #fcecec;
 
   /* Radius */
   --radius-control: 0.5rem;       /* buttons, inputs, chips */
   --radius-card: 0.75rem;         /* cards, tables, panels */
   --radius-panel: 1rem;           /* large containers, dialogs */
 
-  /* Elevation: low opacity, neutral green-grey, shifted straight down */
-  --elev-1: 0 1px 2px rgb(23 43 42 / 0.05);
-  --elev-2: 0 1px 3px rgb(23 43 42 / 0.06), 0 4px 12px rgb(23 43 42 / 0.05);
-  --elev-3: 0 4px 8px rgb(23 43 42 / 0.05), 0 16px 32px rgb(23 43 42 / 0.08);
+  /* Elevation: low opacity, navy-tinted neutral, shifted straight down */
+  --elev-1: 0 1px 2px rgb(15 30 51 / 0.05);
+  --elev-2: 0 1px 3px rgb(15 30 51 / 0.06), 0 4px 12px rgb(15 30 51 / 0.05);
+  --elev-3: 0 4px 8px rgb(15 30 51 / 0.05), 0 16px 32px rgb(15 30 51 / 0.08);
 
   /* Motion */
   --duration-fast: 150ms;
@@ -59,8 +60,8 @@
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 
   /* Scrollbars */
-  --scrollbar-thumb: #c5d2ce;
-  --scrollbar-thumb-hover: #a9bab5;
+  --scrollbar-thumb: #c9ccd2;
+  --scrollbar-thumb-hover: #aab0ba;
 }
 
 /* --------------------------------------------------------------------------

@@ -1,27 +1,51 @@
+
 /**
- * Types for the generated groundwater snapshots in `public/data/`.
- * Property casing matches the JSON exactly (including `Station`, `Latitude`, ...).
- * Nullable fields are `T | null`; null means "unavailable" and must never be
- * coerced to 0.
+ * Types for groundwater data consumed by frontend pages.
+ *
+ * Data can come from:
+ * - Generated JSON snapshots in `public/data/`
+ * - Data assembled from FastAPI backend responses
+ *
+ * Property casing matches the JSON exactly (including `Station`,
+ * `Latitude`, and `Longitude`).
+ *
+ * Nullable fields represent unavailable values. Never coerce null to 0.
  */
 
-export type GroundwaterDataset = "groundwater_readings" | "station_baselines";
+export type GroundwaterDataset =
+  | "groundwater_readings"
+  | "station_baselines";
 
-export type GroundwaterDataKind = "generated_snapshot";
+/**
+ * generated_snapshot: JSON generated ahead of time.
+ * api_response: data assembled from backend API responses.
+ */
+export type GroundwaterDataKind =
+  | "generated_snapshot"
+  | "api_response";
 
-export type BaselineStatus = "ok" | "insufficient_history";
+export type BaselineStatus =
+  | "ok"
+  | "insufficient_history";
 
 export interface GroundwaterMetadata {
-  schema_version: number;
+  /** Snapshot schema version; null when the API does not provide one. */
+  schema_version: number | null;
+
   dataset: GroundwaterDataset;
-  /** ISO 8601 timestamp */
-  generated_at: string;
+
+  /** Snapshot generation timestamp; null when the API does not provide one. */
+  generated_at: string | null;
+
   data_kind: GroundwaterDataKind;
+
   source: string;
   district: string;
   state: string;
-  /** e.g. "m bgl" (metres below ground level) */
+
+  /** Groundwater level unit, e.g. "m bgl". */
   groundwater_level_unit: string;
+
   min_history: number;
   forecast_method: string;
   disclaimer: string;
@@ -48,29 +72,40 @@ export interface GroundwaterSummary {
 }
 
 export interface GroundwaterReading {
-  /** Unique station identifier (repeats across readings, unique in baselines). */
+  /** Canonical station ID: station name + rounded coordinates. */
   station_id: string;
+
   Station: string;
+
   /** YYYY-MM-DD */
   record_date: string;
+
+  /** Groundwater depth in metres below ground level. */
   groundwater_level_m_bgl: number;
+
   Latitude: number;
   Longitude: number;
+
   District: string;
   State: string;
   Tehsil: string;
+
   Block: string | null;
   Village: string | null;
 }
 
 export interface StationBaseline {
-  /** Unique across the baselines file. */
+  /** Canonical station ID, unique across station baselines. */
   station_id: string;
-  /** YYYY-MM-DD, or null if no observation exists */
+
+  /** YYYY-MM-DD, or null if no observation exists. */
   latest_observed_date: string | null;
+
   latest_observed_level_m_bgl: number | null;
-  /** null when status is "insufficient_history" */
+
+  /** Null when status is "insufficient_history". */
   predicted_level_m_bgl: number | null;
+
   observation_count: number;
   forecast_method: string;
   status: BaselineStatus;

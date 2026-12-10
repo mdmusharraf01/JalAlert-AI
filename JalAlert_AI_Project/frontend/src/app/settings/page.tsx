@@ -1,4 +1,5 @@
 // src/app/settings/page.tsx
+import { Suspense } from "react";
 import type { ReactNode } from "react";
 import {
   CalendarRange,
@@ -57,9 +58,12 @@ function formatPeriod(range: GroundwaterSummary["date_range"]): string {
   return `${formatIsoDate(range.start)} \u2013 ${formatIsoDate(range.end)}`;
 }
 
-function formatGeneratedAt(value: string): string {
+function formatGeneratedAt(value: string | null): string {
+  if (value === null) return "Not provided by API";
+
   const ms = Date.parse(value);
   if (Number.isNaN(ms)) return value;
+
   return `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
@@ -301,7 +305,7 @@ type OverviewMetricsProps = {
   readonly area: string;
   readonly unit: string;
   readonly minHistory: number;
-  readonly generatedAt: string;
+  readonly generatedAt: string | null;
 };
 
 function ConfigMetrics({
@@ -402,13 +406,13 @@ function SnapshotTable({ rows }: { readonly rows: readonly SnapshotRow[] }) {
       className="overflow-x-auto rounded-lg border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
     >
       <table className="w-full min-w-[40rem] border-collapse text-left text-xs">
-        <caption className="sr-only">
-          Snapshot files read by the dashboard, with their dataset identifier,
-          schema version, data kind and generation time
-        </caption>
+        <caption className="...">
+  Data sources used by the dashboard, with their dataset identifier,
+  schema version, data kind and generation time when available.
+</caption>
         <thead className="bg-surface-muted text-foreground-secondary">
           <tr>
-            <th scope="col" className={TH}>File</th>
+            <th scope="col" className={TH}>Source</th>
             <th scope="col" className={TH}>Dataset</th>
             <th scope="col" className={`${TH} text-right`}>Schema version</th>
             <th scope="col" className={TH}>Data kind</th>
@@ -438,9 +442,120 @@ function SnapshotTable({ rows }: { readonly rows: readonly SnapshotRow[] }) {
 }
 
 /* ---------------------------------------------------------------------------
-   Page
+   Loading fallback (static: no data access)
    -------------------------------------------------------------------------- */
-export default async function SettingsPage() {
+const SKELETON_BLOCK =
+  "animate-pulse rounded bg-surface-muted motion-reduce:animate-none";
+
+function SkeletonMetricCard() {
+  return (
+    <div className="flex flex-col rounded-xl border border-border bg-surface p-5 shadow-sm">
+      <div className="flex items-center justify-between gap-3">
+        <div className={`${SKELETON_BLOCK} h-4 w-28`} />
+        <div className={`${SKELETON_BLOCK} size-4 shrink-0`} />
+      </div>
+      <div className={`${SKELETON_BLOCK} mt-3 h-6 w-3/4`} />
+      <div className={`${SKELETON_BLOCK} mt-2 h-3 w-2/3`} />
+    </div>
+  );
+}
+
+function SkeletonCallout() {
+  return (
+    <div className="flex gap-3 rounded-lg border border-border bg-surface-muted p-3.5">
+      <div
+        className={`${SKELETON_BLOCK} mt-0.5 size-4 shrink-0 bg-border`}
+      />
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className={`${SKELETON_BLOCK} h-4 w-1/2 bg-border`} />
+        <div className={`${SKELETON_BLOCK} h-3 w-full bg-border`} />
+        <div className={`${SKELETON_BLOCK} h-3 w-5/6 bg-border`} />
+      </div>
+    </div>
+  );
+}
+
+function SkeletonPanel({ rows = 4 }: { readonly rows?: number }) {
+  return (
+    <div className="rounded-xl border border-border bg-surface p-5 shadow-sm sm:p-6">
+      <div className="flex items-start gap-3">
+        <div className={`${SKELETON_BLOCK} mt-0.5 size-9 shrink-0 rounded-lg`} />
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <div className={`${SKELETON_BLOCK} h-4 w-40`} />
+          <div className={`${SKELETON_BLOCK} h-3 w-64 max-w-full`} />
+        </div>
+      </div>
+
+      <div className="mt-5 divide-y divide-border">
+        {Array.from({ length: rows }, (_, index) => (
+          <div
+            key={index}
+            className="grid grid-cols-1 gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-4"
+          >
+            <div className={`${SKELETON_BLOCK} h-4 w-32`} />
+            <div className={`${SKELETON_BLOCK} h-4 w-full max-w-sm`} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SettingsFallback() {
+  return (
+    <div
+      className="flex flex-col gap-6 lg:gap-8"
+      aria-busy="true"
+    >
+      <p role="status" className="sr-only">
+        Loading settings…
+      </p>
+
+      <PageIntro />
+
+      <div
+        aria-hidden="true"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+      >
+        <SkeletonMetricCard />
+        <SkeletonMetricCard />
+        <SkeletonMetricCard />
+        <SkeletonMetricCard />
+      </div>
+
+      <div
+        aria-hidden="true"
+        className="grid grid-cols-1 gap-4 lg:grid-cols-2"
+      >
+        <SkeletonCallout />
+        <SkeletonCallout />
+      </div>
+
+      <div
+        aria-hidden="true"
+        className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:gap-8"
+      >
+        <SkeletonPanel rows={9} />
+        <SkeletonPanel rows={4} />
+      </div>
+
+      <div aria-hidden="true">
+        <SkeletonPanel rows={2} />
+      </div>
+      <div aria-hidden="true">
+        <SkeletonPanel rows={3} />
+      </div>
+      <div aria-hidden="true">
+        <SkeletonPanel rows={3} />
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   Page content (async data access lives here, behind Suspense)
+   -------------------------------------------------------------------------- */
+async function SettingsContent() {
   const [readingsPayload, baselinesPayload, summary] = await Promise.all([
     getGroundwaterReadings(),
     getStationBaselines(),
@@ -628,5 +743,16 @@ export default async function SettingsPage() {
         </ul>
       </Panel>
     </div>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   Page
+   -------------------------------------------------------------------------- */
+export default function SettingsPage() {
+  return (
+    <Suspense fallback={<SettingsFallback />}>
+      <SettingsContent />
+    </Suspense>
   );
 }

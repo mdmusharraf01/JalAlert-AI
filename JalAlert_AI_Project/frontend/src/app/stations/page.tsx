@@ -1,4 +1,5 @@
 // src/app/stations/page.tsx
+import { Suspense } from "react";
 import type { ReactNode } from "react";
 import {
   CalendarRange,
@@ -6,6 +7,7 @@ import {
   Database,
   Info,
   MapPin,
+  Ruler,
   ShieldCheck,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -196,7 +198,7 @@ function buildDirectory(
 }
 
 /* ---------------------------------------------------------------------------
-   Building blocks (mirroring the Overview page's Panel / MetricCard)
+   Building blocks (same token classes as the redesigned pages)
    -------------------------------------------------------------------------- */
 type PanelProps = {
   readonly id: string;
@@ -205,6 +207,8 @@ type PanelProps = {
   readonly icon: LucideIcon;
   readonly children: ReactNode;
   readonly className?: string;
+  /** Larger padding and title for the primary data section. */
+  readonly prominent?: boolean;
 };
 
 function Panel({
@@ -214,6 +218,7 @@ function Panel({
   icon: Icon,
   children,
   className,
+  prominent = false,
 }: PanelProps) {
   const headingId = `${id}-heading`;
 
@@ -221,7 +226,8 @@ function Panel({
     <section
       aria-labelledby={headingId}
       className={[
-        "rounded-xl border border-border bg-surface p-5 shadow-sm sm:p-6",
+        "min-w-0 rounded-xl border border-border bg-surface shadow-sm",
+        prominent ? "p-5 sm:p-8" : "p-5 sm:p-6",
         className,
       ]
         .filter(Boolean)
@@ -230,56 +236,94 @@ function Panel({
       <div className="flex items-start gap-3">
         <span
           aria-hidden="true"
-          className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent"
+          className={[
+            "mt-0.5 flex shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent",
+            prominent ? "size-10" : "size-9",
+          ].join(" ")}
         >
-          <Icon className="size-[18px]" strokeWidth={2} />
+          <Icon
+            className={prominent ? "size-5" : "size-[18px]"}
+            strokeWidth={1.75}
+          />
         </span>
 
-        <div className="min-w-0">
+        <div className="min-w-0 max-w-3xl">
           <h3
             id={headingId}
-            className="text-base font-semibold tracking-tight text-foreground"
+            className={[
+              "font-semibold tracking-tight text-foreground",
+              prominent ? "text-xl" : "text-base",
+            ].join(" ")}
           >
             {title}
           </h3>
           {description ? (
-            <p className="mt-0.5 text-sm text-foreground-secondary">
+            <p
+              className={[
+                "text-foreground-secondary",
+                prominent
+                  ? "mt-1 text-sm leading-relaxed"
+                  : "mt-0.5 text-sm",
+              ].join(" ")}
+            >
               {description}
             </p>
           ) : null}
         </div>
       </div>
 
-      <div className="mt-5">{children}</div>
+      <div className={prominent ? "mt-6" : "mt-5"}>{children}</div>
     </section>
   );
 }
+
+type MetricTone = "accent" | "neutral" | "success" | "warning";
+
+const METRIC_CHIP: Record<MetricTone, string> = {
+  accent: "bg-accent-soft text-accent",
+  neutral: "bg-surface-muted text-foreground-secondary",
+  success: "bg-success-soft text-success",
+  warning: "bg-warning-soft text-warning",
+};
 
 type MetricCardProps = {
   readonly label: string;
   readonly value: string;
   readonly note: string;
   readonly icon: LucideIcon;
+  readonly tone: MetricTone;
 };
 
-function MetricCard({ label, value, note, icon: Icon }: MetricCardProps) {
+function MetricCard({
+  label,
+  value,
+  note,
+  icon: Icon,
+  tone,
+}: MetricCardProps) {
   return (
-    <div className="flex flex-col rounded-xl border border-border bg-surface p-5 shadow-sm">
-      <div className="flex items-center justify-between gap-3">
+    <div className="flex gap-4 rounded-xl border border-border bg-surface p-5 shadow-sm">
+      <span
+        aria-hidden="true"
+        className={[
+          "flex size-11 shrink-0 items-center justify-center rounded-lg",
+          METRIC_CHIP[tone],
+        ].join(" ")}
+      >
+        <Icon className="size-5" strokeWidth={1.75} />
+      </span>
+
+      <div className="min-w-0">
         <dt className="text-sm font-medium text-foreground-secondary">
           {label}
         </dt>
-        <Icon
-          aria-hidden="true"
-          className="size-4 shrink-0 text-foreground-muted"
-        />
+        <dd className="mt-1 break-words text-3xl font-semibold tracking-tight text-foreground tabular-nums">
+          {value}
+        </dd>
+        <dd className="mt-1 text-xs leading-relaxed text-foreground-muted">
+          {note}
+        </dd>
       </div>
-
-      <dd className="mt-3 text-3xl font-semibold tracking-tight text-foreground tabular-nums">
-        {value}
-      </dd>
-
-      <p className="mt-1 text-xs text-foreground-muted">{note}</p>
     </div>
   );
 }
@@ -301,8 +345,10 @@ function StatusBadge({ status }: { readonly status: BaselineStatus | null }) {
   return (
     <span
       className={[
-        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 font-medium",
-        isOk ? "bg-accent-soft text-accent" : "bg-warning-soft text-warning",
+        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 font-medium",
+        isOk
+          ? "border-accent/20 bg-accent-soft text-accent"
+          : "border-warning/30 bg-warning-soft text-warning",
       ].join(" ")}
     >
       <span
@@ -318,32 +364,96 @@ function StatusBadge({ status }: { readonly status: BaselineStatus | null }) {
 }
 
 /* ---------------------------------------------------------------------------
-   Page introduction and metrics
+   Hero and metrics
    -------------------------------------------------------------------------- */
 type PageIntroProps = {
   readonly district: string;
   readonly state: string;
   readonly period: string;
+  readonly unit: string;
 };
 
-function PageIntro({ district, state, period }: PageIntroProps) {
-  return (
-    <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-      <div className="max-w-2xl">
-        <h2 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-          Station Directory
-        </h2>
-        <p className="mt-2 text-sm leading-relaxed text-foreground-secondary sm:text-base">
-          A reference list of every groundwater monitoring station in {district}{" "}
-          district, {state}: where it is, when it was last observed, and
-          whether enough history exists for a baseline estimate.
-        </p>
-      </div>
+type ContextRowProps = {
+  readonly icon: LucideIcon;
+  readonly label: string;
+  readonly value: string;
+};
 
-      <p className="inline-flex w-fit shrink-0 items-center gap-2 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground-secondary">
-        <CalendarRange aria-hidden="true" className="size-3.5 text-accent" />
-        <span>Data period: {period}</span>
-      </p>
+function ContextRow({ icon: Icon, label, value }: ContextRowProps) {
+  return (
+    <div className="flex items-start gap-3 border-t border-accent-foreground/15 py-3.5 first:border-t-0 first:pt-0">
+      <Icon
+        aria-hidden="true"
+        className="mt-0.5 size-4 shrink-0 text-accent-foreground/70"
+        strokeWidth={1.75}
+      />
+      <div className="min-w-0">
+        <dt className="text-xs font-medium text-accent-foreground/70">
+          {label}
+        </dt>
+        <dd className="mt-0.5 break-words text-sm font-semibold text-accent-foreground tabular-nums">
+          {value}
+        </dd>
+      </div>
+    </div>
+  );
+}
+
+function PageIntro({ district, state, period, unit }: PageIntroProps) {
+  return (
+    <header className="overflow-hidden rounded-xl bg-foreground text-accent-foreground shadow-md">
+      <div aria-hidden="true" className="h-1 bg-accent" />
+
+      <div className="grid grid-cols-1 gap-8 p-6 sm:p-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-12 lg:p-10">
+        <div className="flex min-w-0 flex-col justify-center">
+          <p className="inline-flex w-fit items-center gap-2 rounded-full bg-accent px-3 py-1 text-xs font-medium text-accent-foreground">
+            <MapPin aria-hidden="true" className="size-3.5" />
+            <span>
+              {district} district, {state}
+            </span>
+          </p>
+
+          <h2 className="mt-5 text-3xl font-semibold tracking-tight sm:text-4xl lg:text-[2.75rem] lg:leading-[1.1]">
+            Station Directory
+          </h2>
+
+          <p className="mt-4 max-w-xl text-sm leading-relaxed text-accent-foreground/75 sm:text-base">
+            A reference list of every groundwater monitoring station in{" "}
+            {district} district, {state}: where it is, when it was last
+            observed, and whether enough history exists for a baseline
+            estimate.
+          </p>
+        </div>
+
+        <div className="min-w-0 rounded-lg border border-accent-foreground/15 bg-accent-foreground/5 p-5 sm:p-6">
+          <h3 className="text-sm font-semibold text-accent-foreground">
+            Data context
+          </h3>
+
+          <dl className="mt-4">
+            <ContextRow
+              icon={CalendarRange}
+              label="Data period"
+              value={period}
+            />
+            <ContextRow
+              icon={Ruler}
+              label="Depth unit"
+              value={`${unit} (larger value = deeper water table)`}
+            />
+            <ContextRow
+              icon={Database}
+              label="Data type"
+              value="Historical snapshot"
+            />
+          </dl>
+
+          <p className="mt-1 border-t border-accent-foreground/15 pt-3.5 text-xs leading-relaxed text-accent-foreground/70">
+            Historical snapshot, not live monitoring. Observation values are
+            recorded readings, not predictions.
+          </p>
+        </div>
+      </div>
     </header>
   );
 }
@@ -373,6 +483,7 @@ function DirectoryMetrics({
           value={formatInt(totalStations)}
           note="Unique station IDs in this directory"
           icon={MapPin}
+          tone="accent"
         />
         <MetricCard
           label="Baseline available"
@@ -381,6 +492,7 @@ function DirectoryMetrics({
             1,
           )}% of stations (status ok)`}
           icon={ShieldCheck}
+          tone="success"
         />
         <MetricCard
           label="Insufficient history"
@@ -389,6 +501,7 @@ function DirectoryMetrics({
             1,
           )}% of stations; fewer than ${formatInt(minHistory)} valid observations`}
           icon={CircleAlert}
+          tone="warning"
         />
       </dl>
     </section>
@@ -410,12 +523,12 @@ function BaselineNote({
   disclaimer,
 }: BaselineNoteProps) {
   return (
-    <div className="flex gap-3 rounded-lg border border-border bg-warning-soft p-3.5">
+    <div className="flex gap-3 rounded-lg border border-warning/30 bg-warning-soft p-4">
       <CircleAlert
         aria-hidden="true"
         className="mt-0.5 size-4 shrink-0 text-warning"
       />
-      <div className="text-sm leading-relaxed text-foreground-secondary">
+      <div className="min-w-0 text-sm leading-relaxed text-foreground-secondary">
         <p>
           <span className="font-semibold text-foreground">
             Baseline status refers to a historical-mean estimate, not a
@@ -437,8 +550,9 @@ function BaselineNote({
 /* ---------------------------------------------------------------------------
    Directory table
    -------------------------------------------------------------------------- */
-const TH = "whitespace-nowrap px-3 py-2.5 font-medium";
-const TD = "px-3 py-2.5 align-top";
+const TH =
+  "whitespace-nowrap border-b border-border-strong bg-surface-muted px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-foreground-secondary";
+const TD = "border-b border-border px-4 py-3 align-middle";
 
 type DirectoryTableProps = {
   readonly rows: readonly DirectoryRow[];
@@ -448,7 +562,7 @@ type DirectoryTableProps = {
 function DirectoryTable({ rows, unit }: DirectoryTableProps) {
   if (rows.length === 0) {
     return (
-      <p className="rounded-lg border border-dashed border-border p-6 text-sm text-foreground-muted">
+      <p className="rounded-lg border border-dashed border-border-strong bg-surface-muted px-6 py-8 text-center text-sm text-foreground-secondary">
         No station records are available.
       </p>
     );
@@ -461,13 +575,13 @@ function DirectoryTable({ rows, unit }: DirectoryTableProps) {
       tabIndex={0}
       className="max-h-[40rem] overflow-auto rounded-lg border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
     >
-      <table className="w-full min-w-[72rem] border-collapse text-left text-xs">
+      <table className="w-full min-w-[72rem] border-separate border-spacing-0 text-left text-xs">
         <caption className="sr-only">
           Monitoring stations with location details, latest observation and
           baseline status. Groundwater levels are in {unit}.
         </caption>
 
-        <thead className="sticky top-0 z-10 bg-surface-muted text-foreground-secondary">
+        <thead className="sticky top-0 z-10">
           <tr>
             <th scope="col" className={TH}>Station name</th>
             <th scope="col" className={TH}>Station ID</th>
@@ -487,20 +601,25 @@ function DirectoryTable({ rows, unit }: DirectoryTableProps) {
           </tr>
         </thead>
 
-        <tbody className="text-foreground">
+        <tbody className="text-foreground [&>tr:hover]:bg-surface-muted [&>tr:last-child>*]:border-b-0">
           {rows.map((row) => (
-            <tr key={row.station_id} className="border-t border-border">
-              <th scope="row" className={`${TD} min-w-[12rem] font-medium`}>
+            <tr key={row.station_id}>
+              <th
+                scope="row"
+                className={`${TD} min-w-[12rem] text-left text-sm font-semibold text-foreground`}
+              >
                 {row.name === null ? (
-                  <span className="font-normal text-foreground-muted">
+                  <span className="text-xs font-normal text-foreground-muted">
                     Name not in readings
                   </span>
                 ) : (
                   row.name
                 )}
               </th>
-              <td className={`${TD} whitespace-nowrap text-foreground-muted`}>
-                {row.station_id}
+              <td className={`${TD} whitespace-nowrap`}>
+                <span className="inline-block rounded bg-surface-muted px-1.5 py-0.5 font-medium tabular-nums text-foreground-secondary">
+                  {row.station_id}
+                </span>
               </td>
               <td className={TD}>
                 <Value>{row.district}</Value>
@@ -511,22 +630,28 @@ function DirectoryTable({ rows, unit }: DirectoryTableProps) {
               <td className={TD}>
                 <Value>{row.village}</Value>
               </td>
-              <td className={`${TD} text-right tabular-nums`}>
+              <td
+                className={`${TD} text-right tabular-nums text-foreground-secondary`}
+              >
                 <Value>{row.latitude === null ? null : String(row.latitude)}</Value>
               </td>
-              <td className={`${TD} text-right tabular-nums`}>
+              <td
+                className={`${TD} text-right tabular-nums text-foreground-secondary`}
+              >
                 <Value>
                   {row.longitude === null ? null : String(row.longitude)}
                 </Value>
               </td>
-              <td className={`${TD} whitespace-nowrap`}>
+              <td className={`${TD} whitespace-nowrap tabular-nums`}>
                 <Value>
                   {row.latestObservedDate === null
                     ? null
                     : formatIsoDate(row.latestObservedDate)}
                 </Value>
               </td>
-              <td className={`${TD} text-right tabular-nums`}>
+              <td
+                className={`${TD} text-right text-sm font-semibold tabular-nums`}
+              >
                 <Value>{formatLevel(row.latestObservedLevel)}</Value>
               </td>
               <td className={`${TD} text-right tabular-nums`}>
@@ -548,9 +673,220 @@ function DirectoryTable({ rows, unit }: DirectoryTableProps) {
 }
 
 /* ---------------------------------------------------------------------------
-   Page
+   Data notes
    -------------------------------------------------------------------------- */
-export default async function StationsPage() {
+type DataNotesProps = {
+  readonly withoutBaselineCount: number;
+  readonly withoutReadingCount: number;
+};
+
+function DataNotes({
+  withoutBaselineCount,
+  withoutReadingCount,
+}: DataNotesProps) {
+  return (
+    <div className="flex gap-3 rounded-lg border border-border bg-surface-muted p-4 text-xs leading-relaxed text-foreground-muted">
+      <Info
+        aria-hidden="true"
+        className="mt-0.5 size-4 shrink-0 text-foreground-muted"
+      />
+      <div className="min-w-0 space-y-2">
+        <p>
+          <span className="font-semibold text-foreground-secondary">
+            What the columns show.{" "}
+          </span>
+          Latest observed date and level come from each station&apos;s baseline
+          record and are recorded observations, not estimates. The
+          historical-mean baseline value itself is not shown here. Coordinates
+          are shown exactly as recorded.
+        </p>
+        <p>
+          <span className="font-semibold text-foreground-secondary">
+            Missing values.{" "}
+          </span>
+          &ldquo;{NOT_AVAILABLE}&rdquo; means the value is null or missing in
+          the snapshot; nothing is estimated or replaced with zero.
+        </p>
+        <p>
+          <span className="font-semibold text-foreground-secondary">
+            Status counts.{" "}
+          </span>
+          &ldquo;Baseline available&rdquo; and &ldquo;Insufficient
+          history&rdquo; count only stations that have a baseline record, so
+          together they do not necessarily account for every station. A station
+          with no baseline record shows &ldquo;{NOT_AVAILABLE}&rdquo; as its
+          status, which is different from insufficient history.
+        </p>
+        {withoutBaselineCount > 0 ? (
+          <p>
+            <span className="font-semibold text-foreground-secondary">
+              No baseline record.{" "}
+            </span>
+            {formatInt(withoutBaselineCount)} station(s) have no baseline
+            record, so their observation fields and status are not available.
+          </p>
+        ) : null}
+        {withoutReadingCount > 0 ? (
+          <p>
+            <span className="font-semibold text-foreground-secondary">
+              No reading.{" "}
+            </span>
+            {formatInt(withoutReadingCount)} station(s) have no reading, so
+            their name and location details are not available.
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   Loading fallback (static: no data access)
+   -------------------------------------------------------------------------- */
+const METRIC_PLACEHOLDERS = [0, 1, 2] as const;
+const CONTEXT_ROW_PLACEHOLDERS = [0, 1, 2] as const;
+const SKELETON_ROW_COUNT = 8;
+const SKELETON_COLUMN_COUNT = 11;
+
+type SkeletonBarProps = {
+  readonly className: string;
+  /** Use on the navy hero surface. */
+  readonly onDark?: boolean;
+  /** Slightly stronger fill for table header bars. */
+  readonly strong?: boolean;
+};
+
+function SkeletonBar({
+  className,
+  onDark = false,
+  strong = false,
+}: SkeletonBarProps) {
+  let tone = "bg-surface-muted";
+  if (onDark) tone = "bg-accent-foreground/15";
+  else if (strong) tone = "bg-border";
+
+  return (
+    <div
+      aria-hidden="true"
+      className={[
+        "animate-pulse rounded-md motion-reduce:animate-none",
+        tone,
+        className,
+      ].join(" ")}
+    />
+  );
+}
+
+function SkeletonTable() {
+  return (
+    <div className="overflow-hidden rounded-lg border border-border">
+      <div className="min-w-[72rem] overflow-hidden">
+        <div className="flex gap-4 bg-surface-muted px-4 py-3.5">
+          {Array.from({ length: SKELETON_COLUMN_COUNT }, (_, index) => (
+            <SkeletonBar key={index} strong className="h-3 flex-1" />
+          ))}
+        </div>
+
+        {Array.from({ length: SKELETON_ROW_COUNT }, (_, rowIndex) => (
+          <div
+            key={rowIndex}
+            className="flex gap-4 border-t border-border px-4 py-3.5"
+          >
+            {Array.from({ length: SKELETON_COLUMN_COUNT }, (_, columnIndex) => (
+              <SkeletonBar key={columnIndex} className="h-3 flex-1" />
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function StationsFallback() {
+  return (
+    <div className="flex flex-col gap-6 lg:gap-8" aria-busy="true">
+      <p role="status" className="sr-only">
+        Loading station directory…
+      </p>
+
+      <header className="overflow-hidden rounded-xl bg-foreground text-accent-foreground shadow-md">
+        <div aria-hidden="true" className="h-1 bg-accent" />
+
+        <div className="grid grid-cols-1 gap-8 p-6 sm:p-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-12 lg:p-10">
+          <div className="flex min-w-0 flex-col justify-center">
+            <SkeletonBar onDark className="h-6 w-44 rounded-full" />
+
+            <h2 className="mt-5 text-3xl font-semibold tracking-tight sm:text-4xl lg:text-[2.75rem] lg:leading-[1.1]">
+              Station Directory
+            </h2>
+
+            <p className="mt-4 max-w-xl text-sm leading-relaxed text-accent-foreground/75 sm:text-base">
+              A reference list of every groundwater monitoring station: where
+              it is, when it was last observed, and whether enough history
+              exists for a baseline estimate.
+            </p>
+          </div>
+
+          <div
+            aria-hidden="true"
+            className="min-w-0 rounded-lg border border-accent-foreground/15 bg-accent-foreground/5 p-5 sm:p-6"
+          >
+            <SkeletonBar onDark className="h-4 w-28" />
+            <div className="mt-4 flex flex-col gap-4">
+              {CONTEXT_ROW_PLACEHOLDERS.map((index) => (
+                <div key={index} className="flex items-start gap-3">
+                  <SkeletonBar onDark className="size-4 shrink-0" />
+                  <div className="flex flex-1 flex-col gap-2">
+                    <SkeletonBar onDark className="h-3 w-28" />
+                    <SkeletonBar onDark className="h-4 w-40 max-w-full" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div
+        aria-hidden="true"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-3"
+      >
+        {METRIC_PLACEHOLDERS.map((index) => (
+          <div
+            key={index}
+            className="flex gap-4 rounded-xl border border-border bg-surface p-5 shadow-sm"
+          >
+            <SkeletonBar className="size-11 shrink-0 rounded-lg" />
+            <div className="flex min-w-0 flex-1 flex-col">
+              <SkeletonBar className="h-4 w-32 max-w-full" />
+              <SkeletonBar className="mt-2 h-8 w-20" />
+              <SkeletonBar className="mt-2 h-3 w-3/4" />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <Panel
+        id="station-directory-loading"
+        title="All monitoring stations"
+        description="One row per station ID. Larger values mean a deeper water table."
+        icon={Database}
+        prominent
+      >
+        <div aria-hidden="true" className="flex flex-col gap-4">
+          <SkeletonBar className="h-20 w-full rounded-lg" />
+          <SkeletonTable />
+          <SkeletonBar className="h-24 w-full rounded-lg" />
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   Page content (async data access lives here, behind Suspense)
+   -------------------------------------------------------------------------- */
+async function StationsContent() {
   const [readingsPayload, baselinesPayload, summary] = await Promise.all([
     getGroundwaterReadings(),
     getStationBaselines(),
@@ -576,6 +912,7 @@ export default async function StationsPage() {
         district={readingsMeta.district}
         state={readingsMeta.state}
         period={period}
+        unit={unit}
       />
 
       <DirectoryMetrics
@@ -590,8 +927,9 @@ export default async function StationsPage() {
         title="All monitoring stations"
         description={`One row per station ID. Levels are in ${unit}: larger values mean a deeper water table.`}
         icon={Database}
+        prominent
       >
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-5">
           <BaselineNote
             forecastMethod={baselineMeta.forecast_method}
             minHistory={baselineMeta.min_history}
@@ -600,35 +938,23 @@ export default async function StationsPage() {
 
           <DirectoryTable rows={directory.rows} unit={unit} />
 
-          <div className="flex gap-2.5 text-xs leading-relaxed text-foreground-muted">
-            <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-            <div className="space-y-1">
-              <p>
-                Latest observed date and level come from each station&apos;s
-                baseline record and are recorded observations, not estimates.
-                The historical-mean baseline value itself is not shown here.
-                &ldquo;{NOT_AVAILABLE}&rdquo; means the value is null or missing
-                in the snapshot; nothing is estimated or replaced with zero.
-                Coordinates are shown exactly as recorded.
-              </p>
-              {directory.withoutBaselineCount > 0 ? (
-                <p>
-                  {formatInt(directory.withoutBaselineCount)} station(s) have no
-                  baseline record, so their observation fields and status are
-                  not available.
-                </p>
-              ) : null}
-              {directory.withoutReadingCount > 0 ? (
-                <p>
-                  {formatInt(directory.withoutReadingCount)} station(s) have no
-                  reading, so their name and location details are not
-                  available.
-                </p>
-              ) : null}
-            </div>
-          </div>
+          <DataNotes
+            withoutBaselineCount={directory.withoutBaselineCount}
+            withoutReadingCount={directory.withoutReadingCount}
+          />
         </div>
       </Panel>
     </div>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   Page
+   -------------------------------------------------------------------------- */
+export default function StationsPage() {
+  return (
+    <Suspense fallback={<StationsFallback />}>
+      <StationsContent />
+    </Suspense>
   );
 }

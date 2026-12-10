@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { ReactNode } from "react";
 import {
   Activity,
@@ -5,6 +6,7 @@ import {
   CircleAlert,
   Database,
   MapPin,
+  Ruler,
   ShieldCheck,
   Sigma,
 } from "lucide-react";
@@ -57,9 +59,12 @@ function formatPeriod(range: GroundwaterSummary["date_range"]): string {
   return `${formatIsoDate(range.start)} \u2013 ${formatIsoDate(range.end)}`;
 }
 
-function formatGeneratedAt(value: string): string {
+function formatGeneratedAt(value: string | null): string {
+  if (value === null) return "Not provided by API";
+
   const ms = Date.parse(value);
   if (Number.isNaN(ms)) return value;
+
   return `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
@@ -290,7 +295,7 @@ function niceScale(
 }
 
 /* ---------------------------------------------------------------------------
-   Building blocks (same markup and token classes as the other dashboard pages)
+   Building blocks (same token classes as the redesigned Dashboard)
    -------------------------------------------------------------------------- */
 type PanelProps = {
   readonly id: string;
@@ -299,6 +304,8 @@ type PanelProps = {
   readonly icon: LucideIcon;
   readonly children: ReactNode;
   readonly className?: string;
+  /** Larger padding and title for the primary visualization. */
+  readonly prominent?: boolean;
 };
 
 function Panel({
@@ -308,13 +315,15 @@ function Panel({
   icon: Icon,
   children,
   className,
+  prominent = false,
 }: PanelProps) {
   const headingId = `${id}-heading`;
   return (
     <section
       aria-labelledby={headingId}
       className={[
-        "rounded-xl border border-border bg-surface p-5 shadow-sm sm:p-6",
+        "min-w-0 rounded-xl border border-border bg-surface shadow-sm",
+        prominent ? "p-5 sm:p-8" : "p-5 sm:p-6",
         className,
       ]
         .filter(Boolean)
@@ -323,34 +332,60 @@ function Panel({
       <div className="flex items-start gap-3">
         <span
           aria-hidden="true"
-          className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent"
+          className={[
+            "mt-0.5 flex shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent",
+            prominent ? "size-10" : "size-9",
+          ].join(" ")}
         >
-          <Icon className="size-[18px]" strokeWidth={2} />
+          <Icon
+            className={prominent ? "size-5" : "size-[18px]"}
+            strokeWidth={1.75}
+          />
         </span>
-        <div className="min-w-0">
+        <div className="min-w-0 max-w-3xl">
           <h3
             id={headingId}
-            className="text-base font-semibold tracking-tight text-foreground"
+            className={[
+              "font-semibold tracking-tight text-foreground",
+              prominent ? "text-xl" : "text-base",
+            ].join(" ")}
           >
             {title}
           </h3>
           {description ? (
-            <p className="mt-0.5 text-sm text-foreground-secondary">
+            <p
+              className={[
+                "text-foreground-secondary",
+                prominent
+                  ? "mt-1 text-sm leading-relaxed"
+                  : "mt-0.5 text-sm",
+              ].join(" ")}
+            >
               {description}
             </p>
           ) : null}
         </div>
       </div>
-      <div className="mt-5">{children}</div>
+      <div className={prominent ? "mt-6" : "mt-5"}>{children}</div>
     </section>
   );
 }
+
+type MetricTone = "accent" | "neutral" | "success" | "warning";
+
+const METRIC_CHIP: Record<MetricTone, string> = {
+  accent: "bg-accent-soft text-accent",
+  neutral: "bg-surface-muted text-foreground-secondary",
+  success: "bg-success-soft text-success",
+  warning: "bg-warning-soft text-warning",
+};
 
 type MetricCardProps = {
   readonly label: string;
   readonly value: string;
   readonly note: string;
   readonly icon: LucideIcon;
+  readonly tone: MetricTone;
   readonly compact?: boolean;
 };
 
@@ -359,28 +394,36 @@ function MetricCard({
   value,
   note,
   icon: Icon,
+  tone,
   compact = false,
 }: MetricCardProps) {
   return (
-    <div className="flex flex-col rounded-xl border border-border bg-surface p-5 shadow-sm">
-      <div className="flex items-center justify-between gap-3">
+    <div className="flex gap-4 rounded-xl border border-border bg-surface p-5 shadow-sm">
+      <span
+        aria-hidden="true"
+        className={[
+          "flex size-11 shrink-0 items-center justify-center rounded-lg",
+          METRIC_CHIP[tone],
+        ].join(" ")}
+      >
+        <Icon className="size-5" strokeWidth={1.75} />
+      </span>
+      <div className="min-w-0">
         <dt className="text-sm font-medium text-foreground-secondary">
           {label}
         </dt>
-        <Icon
-          aria-hidden="true"
-          className="size-4 shrink-0 text-foreground-muted"
-        />
+        <dd
+          className={[
+            "mt-1 break-words font-semibold tracking-tight text-foreground tabular-nums",
+            compact ? "text-2xl leading-8" : "text-3xl",
+          ].join(" ")}
+        >
+          {value}
+        </dd>
+        <dd className="mt-1 text-xs leading-relaxed text-foreground-muted">
+          {note}
+        </dd>
       </div>
-      <dd
-        className={[
-          "mt-3 font-semibold tracking-tight text-foreground tabular-nums",
-          compact ? "text-lg leading-8" : "text-3xl",
-        ].join(" ")}
-      >
-        {value}
-      </dd>
-      <p className="mt-1 text-xs text-foreground-muted">{note}</p>
     </div>
   );
 }
@@ -397,6 +440,7 @@ function EmptyState({ children }: { readonly children: ReactNode }) {
    Column chart: server-rendered, proportional bars with a zero baseline.
    Hover tooltips use the native title attribute; the same data is also
    available to assistive technology through a visually hidden table.
+   Dense charts get a minimum width and scroll horizontally on narrow screens.
    -------------------------------------------------------------------------- */
 type ColumnItem = {
   readonly label: string;
@@ -413,6 +457,8 @@ type ColumnChartProps = {
   readonly labelHeader: string;
   readonly valueHeader: string;
   readonly srTable?: boolean;
+  /** Tailwind height classes for the plot area. */
+  readonly heightClass?: string;
 };
 
 function ColumnChart({
@@ -423,81 +469,102 @@ function ColumnChart({
   labelHeader,
   valueHeader,
   srTable = true,
+  heightClass = "h-56",
 }: ColumnChartProps) {
   const max = Math.max(0, ...items.map((item) => item.value));
   const { ticks, top, decimals } = niceScale(max, 0);
   const showValues = items.length <= 12;
+  const minWidthRem =
+    items.length > 12
+      ? Math.min(Math.max(items.length * 0.75 + 3, 24), 80)
+      : undefined;
 
   return (
     <div className="flex flex-col gap-2">
       <p className="text-xs font-medium text-foreground-secondary">{yTitle}</p>
 
-      <div role="img" aria-label={ariaLabel} className="mt-2">
-        <div className="flex">
-          <div className="relative h-56 w-9 shrink-0">
-            {ticks.map((tick) => (
-              <span
-                key={tick}
-                className="absolute right-1.5 translate-y-1/2 text-[10px] tabular-nums text-foreground-muted"
-                style={{ bottom: `${(tick / top) * 100}%` }}
-              >
-                {tick.toFixed(decimals)}
-              </span>
-            ))}
-          </div>
-
-          <div className="relative h-56 flex-1 border-b border-l border-border">
-            {ticks
-              .filter((tick) => tick > 0)
-              .map((tick) => (
-                <div
+      <div className="overflow-x-auto pb-1">
+        <div
+          role="img"
+          aria-label={ariaLabel}
+          className="mt-2"
+          style={
+            minWidthRem !== undefined
+              ? { minWidth: `${minWidthRem}rem` }
+              : undefined
+          }
+        >
+          <div className="flex">
+            <div className={["relative w-9 shrink-0", heightClass].join(" ")}>
+              {ticks.map((tick) => (
+                <span
                   key={tick}
-                  className="absolute inset-x-0 border-t border-border"
+                  className="absolute right-1.5 translate-y-1/2 text-[10px] tabular-nums text-foreground-muted"
                   style={{ bottom: `${(tick / top) * 100}%` }}
-                />
+                >
+                  {tick.toFixed(decimals)}
+                </span>
               ))}
-            <div className="absolute inset-0 flex items-end gap-0.5">
-              {items.map((item, index) => {
-                const height = (item.value / top) * 100;
-                return (
+            </div>
+
+            <div
+              className={[
+                "relative flex-1 border-b border-l border-border-strong",
+                heightClass,
+              ].join(" ")}
+            >
+              {ticks
+                .filter((tick) => tick > 0)
+                .map((tick) => (
                   <div
-                    key={`${item.label}-${index}`}
-                    title={item.tooltip}
-                    className="group relative h-full min-w-0 flex-1"
-                  >
+                    key={tick}
+                    className="absolute inset-x-0 border-t border-border"
+                    style={{ bottom: `${(tick / top) * 100}%` }}
+                  />
+                ))}
+              <div className="absolute inset-0 flex items-end gap-0.5">
+                {items.map((item, index) => {
+                  const height = (item.value / top) * 100;
+                  return (
                     <div
-                      className="absolute bottom-0 left-1/2 w-full max-w-14 -translate-x-1/2 rounded-t-sm bg-accent group-hover:opacity-80"
-                      style={{ height: `${height}%` }}
-                    />
-                    {showValues ? (
-                      <span
-                        className="absolute left-1/2 -translate-x-1/2 text-[10px] font-medium tabular-nums text-foreground-secondary"
-                        style={{ bottom: `calc(${height}% + 2px)` }}
-                      >
-                        {formatInt(item.value)}
-                      </span>
-                    ) : null}
-                  </div>
-                );
-              })}
+                      key={`${item.label}-${index}`}
+                      title={item.tooltip}
+                      className="group relative h-full min-w-0 flex-1"
+                    >
+                      <div
+                        className="absolute bottom-0 left-1/2 w-full max-w-14 -translate-x-1/2 rounded-t-sm bg-accent group-hover:opacity-80"
+                        style={{ height: `${height}%` }}
+                      />
+                      {showValues ? (
+                        <span
+                          className="absolute left-1/2 -translate-x-1/2 text-[10px] font-medium tabular-nums text-foreground-secondary"
+                          style={{ bottom: `calc(${height}% + 2px)` }}
+                        >
+                          {formatInt(item.value)}
+                        </span>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="flex pl-9">
-          <div className="flex flex-1 gap-0.5 border-l border-transparent">
-            {items.map((item, index) => (
-              <div
-                key={`${item.label}-${index}`}
-                className="relative h-5 min-w-0 flex-1"
-              >
-                {item.showLabel ? (
-                  <span className="absolute left-1/2 top-1 -translate-x-1/2 whitespace-nowrap text-[10px] tabular-nums text-foreground-muted">
-                    {item.label}
-                  </span>
-                ) : null}
-              </div>
-            ))}
+          <div className="flex pl-9">
+            <div className="flex flex-1 gap-0.5 border-l border-transparent">
+              {items.map((item, index) => (
+                <div
+                  key={`${item.label}-${index}`}
+                  className="relative h-5 min-w-0 flex-1"
+                >
+                  {item.showLabel ? (
+                    <span className="absolute left-1/2 top-1 -translate-x-1/2 whitespace-nowrap text-[10px] tabular-nums text-foreground-muted">
+                      {item.label}
+                    </span>
+                  ) : null}
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </div>
@@ -539,32 +606,86 @@ type IntroProps = {
   readonly period: string;
 };
 
+type ContextRowProps = {
+  readonly icon: LucideIcon;
+  readonly label: string;
+  readonly value: string;
+};
+
+function ContextRow({ icon: Icon, label, value }: ContextRowProps) {
+  return (
+    <div className="flex items-start gap-3 border-t border-accent-foreground/15 py-3.5 first:border-t-0 first:pt-0">
+      <Icon
+        aria-hidden="true"
+        className="mt-0.5 size-4 shrink-0 text-accent-foreground/70"
+        strokeWidth={1.75}
+      />
+      <div className="min-w-0">
+        <dt className="text-xs font-medium text-accent-foreground/70">
+          {label}
+        </dt>
+        <dd className="mt-0.5 break-words text-sm font-semibold text-accent-foreground tabular-nums">
+          {value}
+        </dd>
+      </div>
+    </div>
+  );
+}
+
 function AnalyticsIntro({ district, state, unit, period }: IntroProps) {
   return (
-    <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-      <div className="max-w-2xl">
-        <h2 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-          Analytics
-        </h2>
-        <p className="mt-2 text-sm leading-relaxed text-foreground-secondary sm:text-base">
-          How the historical groundwater observations for {district} district,{" "}
-          {state} are distributed over time and across stations. Observation
-          counts describe data coverage; groundwater depth is reported
-          separately in {unit}, where larger values mean a deeper water table.
-        </p>
-      </div>
-      <div className="flex shrink-0 flex-col gap-2 sm:items-end">
-        <p className="inline-flex w-fit items-center gap-2 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground-secondary">
-          <CalendarRange
-            aria-hidden="true"
-            className="size-3.5 text-accent"
-          />
-          <span>Observation period: {period}</span>
-        </p>
-        <p className="inline-flex w-fit items-center gap-2 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground-secondary">
-          <Database aria-hidden="true" className="size-3.5 text-accent" />
-          <span>Historical snapshot, not live monitoring</span>
-        </p>
+    <header className="overflow-hidden rounded-xl bg-foreground text-accent-foreground shadow-md">
+      <div aria-hidden="true" className="h-1 bg-accent" />
+
+      <div className="grid grid-cols-1 gap-8 p-6 sm:p-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-12 lg:p-10">
+        <div className="flex min-w-0 flex-col justify-center">
+          <p className="inline-flex w-fit items-center gap-2 rounded-full bg-accent px-3 py-1 text-xs font-medium text-accent-foreground">
+            <MapPin aria-hidden="true" className="size-3.5" />
+            <span>
+              {district} district, {state}
+            </span>
+          </p>
+
+          <h2 className="mt-5 text-3xl font-semibold tracking-tight sm:text-4xl lg:text-[2.75rem] lg:leading-[1.1]">
+            Analytics
+          </h2>
+
+          <p className="mt-4 max-w-xl text-sm leading-relaxed text-accent-foreground/75 sm:text-base">
+            This page analyzes recorded groundwater observations across{" "}
+            {district} district, {state}: how they are distributed over time
+            and across stations. Observation counts describe data coverage;
+            groundwater depth is reported separately in {unit}, where larger
+            values mean a deeper water table.
+          </p>
+        </div>
+
+        <div className="min-w-0 rounded-lg border border-accent-foreground/15 bg-accent-foreground/5 p-5 sm:p-6">
+          <h3 className="text-sm font-semibold text-accent-foreground">
+            Data context
+          </h3>
+
+          <dl className="mt-4">
+            <ContextRow
+              icon={CalendarRange}
+              label="Observation period"
+              value={period}
+            />
+            <ContextRow
+              icon={Ruler}
+              label="Depth unit"
+              value={`${unit} (larger value = deeper water table)`}
+            />
+            <ContextRow
+              icon={Database}
+              label="Data type"
+              value="Historical snapshot"
+            />
+          </dl>
+
+          <p className="mt-1 border-t border-accent-foreground/15 pt-3.5 text-xs leading-relaxed text-accent-foreground/70">
+            Historical snapshot, not live monitoring.
+          </p>
+        </div>
       </div>
     </header>
   );
@@ -594,8 +715,9 @@ function CoverageMetrics({
         <MetricCard
           label="Total records"
           value={formatInt(totalRecords)}
-          note="Rows in the cleaned dataset"
+          note="Rows in the dataset"
           icon={Database}
+          tone="neutral"
         />
         <MetricCard
           label="Valid observations"
@@ -604,6 +726,7 @@ function CoverageMetrics({
             1,
           )}% of records have a groundwater level`}
           icon={Activity}
+          tone="success"
         />
         <MetricCard
           label="Unavailable observations"
@@ -612,6 +735,7 @@ function CoverageMetrics({
             1,
           )}% of records have no groundwater level`}
           icon={CircleAlert}
+          tone="warning"
         />
         <MetricCard
           label="Stations with a valid reading"
@@ -620,6 +744,7 @@ function CoverageMetrics({
           )}`}
           note="Stations with at least one valid observation"
           icon={MapPin}
+          tone="accent"
           compact
         />
       </dl>
@@ -653,11 +778,12 @@ function MonthlyPanel({ months }: MonthlyPanelProps) {
       title="Observations per month"
       description="Number of valid groundwater observations recorded in each calendar month. This counts observations, not groundwater depth."
       icon={Activity}
+      prominent
     >
       {months.length === 0 ? (
         <EmptyState>No valid observations are available to count.</EmptyState>
       ) : (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-4">
           <ColumnChart
             items={items}
             ariaLabel={`Valid observations per calendar month, from ${MONTHS[months[0].month - 1]} ${months[0].year} to ${MONTHS[months[months.length - 1].month - 1]} ${months[months.length - 1].year}`}
@@ -665,8 +791,9 @@ function MonthlyPanel({ months }: MonthlyPanelProps) {
             xTitle="Calendar month (year labels mark each January)"
             labelHeader="Month"
             valueHeader="Valid observations"
+            heightClass="h-64 sm:h-72"
           />
-          <p className="text-xs leading-relaxed text-foreground-muted">
+          <p className="rounded-lg border border-border bg-surface-muted px-4 py-3 text-xs leading-relaxed text-foreground-muted">
             {formatInt(months.length)} calendar months from the first to the
             last month with a valid observation;{" "}
             {formatInt(emptyMonths)} of them have no valid observation. Hover a
@@ -735,18 +862,27 @@ function YearlyPanel({
               <caption className="sr-only">
                 Valid observations and stations observed by calendar year
               </caption>
-              <thead className="bg-surface text-foreground-muted">
+              <thead className="bg-surface-muted text-foreground-secondary">
                 <tr>
-                  <th scope="col" className="px-3 py-2 font-medium">
+                  <th scope="col" className="px-3 py-2.5 font-medium">
                     Year
                   </th>
-                  <th scope="col" className="px-3 py-2 text-right font-medium">
+                  <th
+                    scope="col"
+                    className="px-3 py-2.5 text-right font-medium"
+                  >
                     Valid observations
                   </th>
-                  <th scope="col" className="px-3 py-2 text-right font-medium">
+                  <th
+                    scope="col"
+                    className="px-3 py-2.5 text-right font-medium"
+                  >
                     Stations observed
                   </th>
-                  <th scope="col" className="px-3 py-2 text-right font-medium">
+                  <th
+                    scope="col"
+                    className="px-3 py-2.5 text-right font-medium"
+                  >
                     Share of valid observations
                   </th>
                 </tr>
@@ -826,7 +962,7 @@ function ObservationsPerStationPanel({
       {histogram.length === 0 ? (
         <EmptyState>No station observations are available.</EmptyState>
       ) : (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-5">
           <ColumnChart
             items={items}
             ariaLabel="Number of stations by count of valid readings per station"
@@ -835,11 +971,10 @@ function ObservationsPerStationPanel({
             labelHeader="Valid readings per station"
             valueHeader="Stations"
           />
-          <p className="text-xs leading-relaxed text-foreground-muted">
+          <p className="rounded-lg border border-border bg-surface-muted px-4 py-3 text-xs leading-relaxed text-foreground-muted">
             Baseline status in the export: {formatInt(baselineOk)} stations
             have a baseline estimate and {formatInt(baselineInsufficient)} have
-            insufficient history (minimum history setting: {formatInt(minHistory)}
-            ).
+            insufficient history (minimum history setting: {formatInt(minHistory)}).
             {stationsWithoutReadings > 0
               ? ` ${formatInt(
                   stationsWithoutReadings,
@@ -867,6 +1002,9 @@ type StationComparisonProps = {
   readonly limit: number;
 };
 
+const COMPARISON_GRID =
+  "sm:grid sm:grid-cols-[13rem_minmax(0,1fr)_9rem] sm:items-center sm:gap-5";
+
 function StationComparison({
   rows,
   unit,
@@ -885,7 +1023,7 @@ function StationComparison({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-foreground-secondary">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-border bg-surface-muted px-4 py-2.5 text-xs text-foreground-secondary">
         <span className="inline-flex items-center gap-2">
           <span
             aria-hidden="true"
@@ -904,8 +1042,10 @@ function StationComparison({
         </span>
       </div>
 
-      <div className="hidden sm:grid sm:grid-cols-[14rem_minmax(0,1fr)] sm:gap-4">
-        <div />
+      <div className={["hidden", COMPARISON_GRID].join(" ")}>
+        <p className="text-[11px] font-medium uppercase tracking-wide text-foreground-muted">
+          Station
+        </p>
         <div className="relative h-4">
           {ticks.map((tick) => (
             <span
@@ -917,23 +1057,34 @@ function StationComparison({
             </span>
           ))}
         </div>
+        <p className="text-right text-[11px] font-medium uppercase tracking-wide text-foreground-muted">
+          Mean and range
+        </p>
       </div>
 
-      <ul className="flex flex-col gap-3">
+      <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
         {rows.map((row) => (
           <li
             key={row.stationId}
-            className="flex flex-col gap-1 sm:grid sm:grid-cols-[14rem_minmax(0,1fr)] sm:items-center sm:gap-4"
+            className={["flex flex-col gap-2 px-4 py-3", COMPARISON_GRID].join(
+              " ",
+            )}
           >
             <div className="min-w-0">
-              <p className="truncate text-sm font-medium text-foreground">
+              <p className="truncate text-sm font-semibold text-foreground">
                 {row.name}
               </p>
-              <p className="truncate text-xs text-foreground-muted">
-                ID {row.stationId} · {formatInt(row.count)} valid{" "}
-                {plural(row.count, "reading", "readings")}
+              <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-foreground-muted">
+                <span className="rounded bg-surface-muted px-1.5 py-0.5 font-medium tabular-nums text-foreground-secondary">
+                  ID {row.stationId}
+                </span>
+                <span className="tabular-nums">
+                  {formatInt(row.count)} valid{" "}
+                  {plural(row.count, "reading", "readings")}
+                </span>
               </p>
             </div>
+
             <div className="min-w-0">
               <div
                 className="relative h-5"
@@ -953,7 +1104,7 @@ function StationComparison({
                       style={{ left: pct(tick) }}
                     />
                   ))}
-                <div className="absolute inset-y-0 left-0 w-px bg-border" />
+                <div className="absolute inset-y-0 left-0 w-px bg-border-strong" />
                 <div
                   className="absolute inset-y-1 left-0 rounded-r-sm bg-accent"
                   style={{ width: pct(row.mean) }}
@@ -970,16 +1121,24 @@ function StationComparison({
                   <div className="absolute inset-x-0 top-1/2 h-px bg-foreground-secondary" />
                 </div>
               </div>
-              <p className="mt-0.5 text-xs tabular-nums text-foreground-muted">
-                Mean {row.mean.toFixed(2)} {unit} · range {row.min.toFixed(2)}{" "}
-                to {row.max.toFixed(2)}
+            </div>
+
+            <div className="flex items-baseline gap-2 sm:flex-col sm:items-end sm:gap-0.5">
+              <p className="text-sm font-semibold tabular-nums text-foreground">
+                Mean {row.mean.toFixed(2)}{" "}
+                <span className="text-xs font-normal text-foreground-muted">
+                  {unit}
+                </span>
+              </p>
+              <p className="text-xs tabular-nums text-foreground-muted">
+                range {row.min.toFixed(2)} to {row.max.toFixed(2)}
               </p>
             </div>
           </li>
         ))}
       </ul>
 
-      <p className="text-xs leading-relaxed text-foreground-muted">
+      <p className="rounded-lg border border-border bg-surface-muted px-4 py-3 text-xs leading-relaxed text-foreground-muted">
         Showing the {formatInt(rows.length)} of{" "}
         {formatInt(totalStationsWithReadings)} stations with the most valid
         readings (limit {formatInt(limit)}), chosen by number of readings and
@@ -1000,7 +1159,7 @@ function InterpretationNotes({
   basis,
 }: {
   readonly unit: string;
-  readonly generatedAt: string;
+  readonly generatedAt: string | null;
   readonly basis: string;
 }) {
   return (
@@ -1010,31 +1169,39 @@ function InterpretationNotes({
       description="What these charts show, and what they do not."
       icon={Sigma}
     >
-      <ul className="flex flex-col gap-3 text-sm leading-relaxed text-foreground-secondary">
-        <li>
-          <span className="font-semibold text-foreground">
-            Counts are not depths.{" "}
+      <ul className="grid grid-cols-1 gap-3 text-sm leading-relaxed text-foreground-secondary md:grid-cols-3">
+        <li className="rounded-lg border border-border bg-surface-muted p-4">
+          <span className="block font-semibold text-foreground">
+            Counts are not depths.
           </span>
-          The monthly, yearly and coverage charts count observations. Only the
-          station comparison shows groundwater depth, in {unit}.
+          <span className="mt-1 block">
+            The monthly, yearly and coverage charts count observations. Only
+            the station comparison shows groundwater depth, in {unit}.
+          </span>
         </li>
-        <li>
-          <span className="font-semibold text-foreground">
-            No trend is claimed.{" "}
+        <li className="rounded-lg border border-border bg-surface-muted p-4">
+          <span className="block font-semibold text-foreground">
+            No trend is claimed.
           </span>
-          Observations are irregular and stations are observed on different
-          dates, so this page makes no statement that groundwater is rising or
-          falling.
+          <span className="mt-1 block">
+            Observations are irregular and stations are observed on different
+            dates, so this page makes no statement that groundwater is rising
+            or falling.
+          </span>
         </li>
-        <li>
-          <span className="font-semibold text-foreground">
-            Historical snapshot.{" "}
+        <li className="rounded-lg border border-border bg-surface-muted p-4">
+          <span className="block font-semibold text-foreground">
+            Data freshness.
           </span>
-          Generated {formatGeneratedAt(generatedAt)}. This is not live
-          monitoring. Period basis in the export: {basis}.
+          <span className="mt-1 block">
+            {generatedAt
+              ? `Generated ${formatGeneratedAt(generatedAt)}. `
+              : "The API does not provide a generation timestamp. "}
+            This is not live monitoring. Period basis in the export: {basis}.
+          </span>
         </li>
       </ul>
-      <div className="mt-4 flex gap-3 rounded-lg border border-border bg-warning-soft p-3.5">
+      <div className="mt-4 flex gap-3 rounded-lg border border-warning/30 bg-warning-soft p-3.5">
         <CircleAlert
           aria-hidden="true"
           className="mt-0.5 size-4 shrink-0 text-warning"
@@ -1049,11 +1216,161 @@ function InterpretationNotes({
 }
 
 /* ---------------------------------------------------------------------------
-   Page
+   Loading fallback (static: renders instantly and never fetches data)
+   -------------------------------------------------------------------------- */
+const METRIC_PLACEHOLDERS = [0, 1, 2, 3] as const;
+const CONTEXT_ROW_PLACEHOLDERS = [0, 1, 2] as const;
+
+type SkeletonBarProps = {
+  readonly className: string;
+  /** Use on the navy hero surface. */
+  readonly onDark?: boolean;
+};
+
+function SkeletonBar({ className, onDark = false }: SkeletonBarProps) {
+  return (
+    <div
+      aria-hidden="true"
+      className={[
+        "animate-pulse rounded-md motion-reduce:animate-none",
+        onDark ? "bg-accent-foreground/15" : "bg-surface-muted",
+        className,
+      ].join(" ")}
+    />
+  );
+}
+
+function AnalyticsFallback() {
+  return (
+    <div className="flex flex-col gap-6 lg:gap-8">
+      <p role="status" className="sr-only">
+        Loading analytics
+      </p>
+
+      <header className="overflow-hidden rounded-xl bg-foreground text-accent-foreground shadow-md">
+        <div aria-hidden="true" className="h-1 bg-accent" />
+
+        <div className="grid grid-cols-1 gap-8 p-6 sm:p-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-12 lg:p-10">
+          <div className="flex min-w-0 flex-col justify-center">
+            <SkeletonBar onDark className="h-6 w-44 rounded-full" />
+
+            <h2 className="mt-5 text-3xl font-semibold tracking-tight sm:text-4xl lg:text-[2.75rem] lg:leading-[1.1]">
+              Analytics
+            </h2>
+
+            <div aria-hidden="true" className="mt-4 flex flex-col gap-2">
+              <SkeletonBar onDark className="h-4 w-full max-w-xl" />
+              <SkeletonBar onDark className="h-4 w-3/4 max-w-md" />
+            </div>
+          </div>
+
+          <div
+            aria-hidden="true"
+            className="min-w-0 rounded-lg border border-accent-foreground/15 bg-accent-foreground/5 p-5 sm:p-6"
+          >
+            <SkeletonBar onDark className="h-4 w-28" />
+            <div className="mt-4 flex flex-col gap-4">
+              {CONTEXT_ROW_PLACEHOLDERS.map((index) => (
+                <div key={index} className="flex items-start gap-3">
+                  <SkeletonBar onDark className="size-4 shrink-0" />
+                  <div className="flex flex-1 flex-col gap-2">
+                    <SkeletonBar onDark className="h-3 w-28" />
+                    <SkeletonBar onDark className="h-4 w-40 max-w-full" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div
+        aria-hidden="true"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+      >
+        {METRIC_PLACEHOLDERS.map((index) => (
+          <div
+            key={index}
+            className="flex gap-4 rounded-xl border border-border bg-surface p-5 shadow-sm"
+          >
+            <SkeletonBar className="size-11 shrink-0 rounded-lg" />
+            <div className="flex min-w-0 flex-1 flex-col">
+              <SkeletonBar className="h-4 w-28 max-w-full" />
+              <SkeletonBar className="mt-2 h-8 w-24" />
+              <SkeletonBar className="mt-2 h-3 w-36 max-w-full" />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <Panel
+        id="monthly-counts-loading"
+        title="Observations per month"
+        description="Number of valid groundwater observations recorded in each calendar month. This counts observations, not groundwater depth."
+        icon={Activity}
+        prominent
+      >
+        <SkeletonBar className="h-64 w-full rounded-lg sm:h-72" />
+      </Panel>
+
+      <div className="grid grid-cols-1 gap-6 lg:gap-8 xl:grid-cols-2">
+        <Panel
+          id="yearly-counts-loading"
+          title="Observations per year"
+          description="Number of valid groundwater observations in each calendar year, with the number of different stations observed."
+          icon={CalendarRange}
+        >
+          <SkeletonBar className="h-56 w-full rounded-lg" />
+        </Panel>
+        <Panel
+          id="observations-per-station-loading"
+          title="Observation coverage by station"
+          description="How many stations have each number of valid readings. This describes data coverage, not groundwater depth."
+          icon={ShieldCheck}
+        >
+          <SkeletonBar className="h-56 w-full rounded-lg" />
+        </Panel>
+      </div>
+
+      <Panel
+        id="station-comparison-loading"
+        title="Station comparison"
+        icon={MapPin}
+      >
+        <div aria-hidden="true" className="flex flex-col gap-3">
+          <SkeletonBar className="h-8 w-full rounded-lg" />
+          <SkeletonBar className="h-12 w-full rounded-lg" />
+          <SkeletonBar className="h-12 w-full rounded-lg" />
+          <SkeletonBar className="h-12 w-full rounded-lg" />
+          <SkeletonBar className="h-12 w-full rounded-lg" />
+        </div>
+      </Panel>
+
+      <Panel
+        id="interpretation-loading"
+        title="Interpreting this page"
+        description="What these charts show, and what they do not."
+        icon={Sigma}
+      >
+        <div
+          aria-hidden="true"
+          className="grid grid-cols-1 gap-3 md:grid-cols-3"
+        >
+          <SkeletonBar className="h-24 w-full rounded-lg" />
+          <SkeletonBar className="h-24 w-full rounded-lg" />
+          <SkeletonBar className="h-24 w-full rounded-lg" />
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   Request-time content
    -------------------------------------------------------------------------- */
 const COMPARISON_LIMIT = 15;
 
-export default async function AnalyticsPage() {
+async function AnalyticsContent() {
   const [readingsPayload, baselinesPayload, summary] = await Promise.all([
     getGroundwaterReadings(),
     getStationBaselines(),
@@ -1144,5 +1461,16 @@ export default async function AnalyticsPage() {
         basis={summary.date_range.basis}
       />
     </div>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   Page
+   -------------------------------------------------------------------------- */
+export default function AnalyticsPage() {
+  return (
+    <Suspense fallback={<AnalyticsFallback />}>
+      <AnalyticsContent />
+    </Suspense>
   );
 }

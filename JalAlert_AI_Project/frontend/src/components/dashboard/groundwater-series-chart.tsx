@@ -58,6 +58,20 @@ function isPoint(value: unknown): value is Point {
 }
 
 /**
+ * Display label for a station in the dropdown.
+ * In this dataset the station_id already begins with the station name and
+ * carries the coordinates (for example "Afzalpur1 (17.2, 76.3583)"), so
+ * repeating the name in front of it would show the name twice. When the id
+ * does not start with the name, both are shown as before. This affects the
+ * label only; the option value and key remain the station_id.
+ */
+function stationLabel(series: StationSeries): string {
+  return series.stationId.startsWith(series.name)
+    ? series.stationId
+    : `${series.name} (${series.stationId})`;
+}
+
+/**
  * Pads the observed range by ~8% so every observation stays inside the axis.
  * The lower bound is NOT forced to zero; it follows the data. Bounds are rounded
  * outward to 0.1 so rounding can never clip an observation.
@@ -158,7 +172,7 @@ export function GroundwaterSeriesChart({ readings, unit }: GroundwaterSeriesChar
           >
             {series.map((s) => (
               <option key={s.stationId} value={s.stationId}>
-                {s.name} ({s.stationId}) · {s.points.length} reading{s.points.length === 1 ? "" : "s"}
+                {stationLabel(s)} · {s.points.length} reading{s.points.length === 1 ? "" : "s"}
               </option>
             ))}
           </select>

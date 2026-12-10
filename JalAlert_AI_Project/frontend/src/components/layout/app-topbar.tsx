@@ -71,6 +71,8 @@ export type AppTopbarProps = {
 const FOCUS_RING =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
+const CRUMB_LINK = `rounded-sm transition-colors hover:text-foreground ${FOCUS_RING}`;
+
 export function AppTopbar({ className, leading }: AppTopbarProps) {
   const pathname = usePathname() ?? "";
   const searchId = useId();
@@ -91,15 +93,14 @@ export function AppTopbar({ className, leading }: AppTopbarProps) {
       {/* Page title and breadcrumb */}
       <div className="min-w-0 flex-1">
         <nav aria-label="Breadcrumb">
-          <ol className="flex items-center gap-1.5 text-xs text-foreground-muted">
+          <ol className="flex items-center gap-1.5 text-xs font-medium text-foreground-muted">
             <li className="shrink-0">
               {route === null ? (
-                <span aria-current="page">{PRODUCT_NAME}</span>
+                <span aria-current="page" className="text-foreground-secondary">
+                  {PRODUCT_NAME}
+                </span>
               ) : (
-                <Link
-                  href="/"
-                  className={`rounded-sm transition-colors hover:text-foreground ${FOCUS_RING}`}
-                >
+                <Link href="/" className={CRUMB_LINK}>
                   {PRODUCT_NAME}
                 </Link>
               )}
@@ -107,18 +108,24 @@ export function AppTopbar({ className, leading }: AppTopbarProps) {
             {route !== null ? (
               <>
                 <li aria-hidden="true" className="shrink-0">
-                  <ChevronRight className="size-3.5" />
+                  <ChevronRight
+                    className="size-3.5 text-border-strong"
+                    strokeWidth={2}
+                  />
                 </li>
                 <li className="min-w-0">
                   {exact ? (
-                    <span aria-current="page" className="block truncate">
+                    <span
+                      aria-current="page"
+                      className="block truncate text-foreground-secondary"
+                    >
                       {route.title}
                     </span>
                   ) : (
                     // Nested route: the parent is a link back up the tree.
                     <Link
                       href={route.href}
-                      className={`block truncate rounded-sm transition-colors hover:text-foreground ${FOCUS_RING}`}
+                      className={`block truncate ${CRUMB_LINK}`}
                     >
                       {route.title}
                     </Link>
@@ -128,13 +135,15 @@ export function AppTopbar({ className, leading }: AppTopbarProps) {
             ) : null}
           </ol>
         </nav>
-        <h1 className="truncate text-lg font-semibold leading-tight tracking-tight text-foreground">
+        <h1 className="mt-0.5 truncate text-lg font-semibold leading-tight tracking-tight text-foreground sm:text-xl">
           {title}
         </h1>
       </div>
 
       {/* Search: visual only. Disabled, so it neither accepts input nor
-          pretends to work. Hidden below md rather than shown as a dead icon. */}
+          pretends to work. Hidden below md rather than shown as a dead icon.
+          A dashed border marks it as inactive, matching the sidebar's
+          placeholder card. */}
       <div className="hidden shrink-0 md:block">
         <label htmlFor={searchId} className="sr-only">
           Search (not available yet)
@@ -143,22 +152,30 @@ export function AppTopbar({ className, leading }: AppTopbarProps) {
           <Search
             aria-hidden="true"
             className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-foreground-muted"
+            strokeWidth={1.75}
           />
           <input
             id={searchId}
             type="search"
             disabled
             placeholder="Search coming soon"
-            className="h-10 w-full rounded-lg border border-border bg-surface-muted pl-9 pr-3 text-sm text-foreground placeholder:text-foreground-muted disabled:cursor-not-allowed"
+            className="h-10 w-full rounded-lg border border-dashed border-border-strong bg-surface-muted pl-9 pr-3 text-sm text-foreground placeholder:text-foreground-muted disabled:cursor-not-allowed"
           />
         </div>
       </div>
 
-      {/* Profile: static display only, with no menu or interaction. */}
-      <div className="flex shrink-0 items-center gap-3">
+      {/* Divider between the tools area and the workspace identity. */}
+      <div
+        aria-hidden="true"
+        className="hidden h-6 w-px shrink-0 bg-border-strong md:block"
+      />
+
+      {/* Workspace identity: static display only, with no menu or
+          interaction. */}
+      <div className="flex shrink-0 items-center gap-2.5 rounded-full border border-border bg-surface py-1 pl-1 pr-1 sm:pr-3.5">
         <span
           aria-hidden="true"
-          className="flex size-9 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold tracking-wide text-accent"
+          className="flex size-8 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold tracking-wide text-accent ring-1 ring-inset ring-accent/20"
         >
           MA
         </span>
